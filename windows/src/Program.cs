@@ -54,6 +54,11 @@ namespace DesktopDance
             var controller = new DanceController(app.Dispatcher);
             controller.BallName = settings.BallName;
             controller.UseSystemAudio = settings.FollowSystemAudio;
+            if (Array.IndexOf(args, "--naiwa") >= 0)
+            {
+                controller.Mode = DanceMode.Naiwa;
+                controller.ShowLabels = false;
+            }
 
             // 界面线程上任何没接住的错误：先把舞台撤掉，再说别的。
             app.DispatcherUnhandledException += (s, e) =>

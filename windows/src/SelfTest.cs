@@ -11,7 +11,7 @@ namespace DesktopDance
 {
     /// <summary>
     /// 自检：DesktopDance.exe --selftest &lt;输出文件夹&gt;
-    /// 第一部分是纯计算（动作数据、四种队形、节拍检测），有一项不对就返回 1。
+    /// 第一部分是纯计算（动作数据、各模式的队形、节拍检测），有一项不对就返回 1。
     /// 第二部分是探测这台机器（读桌面、取图标、铺壁纸、离屏画一张图），只记录，不影响结果。
     /// 不开窗口、不注册热键、不接声卡——那些只能在真人面前的 Windows 上看。
     /// </summary>
@@ -88,7 +88,7 @@ namespace DesktopDance
                 Check(headMin > 0.2 && headMax < 2.0, "头的位置合理");
             }
 
-            // 2. 四种队形 × 全屏 / 竖屏 × 不同数量
+            // 2. 各模式的队形 × 全屏 / 竖屏 × 不同数量
             var stages = new (string name, RectD r)[]
             {
                 ("全屏", new RectD(56, 40, 1920 - 112, 1040 - 70)),
@@ -133,6 +133,28 @@ namespace DesktopDance
                               minX.ToString("0") + "～" + maxX.ToString("0") + "，y " + minY.ToString("0") + "～" + maxY.ToString("0"));
                     }
                 }
+            }
+
+            foreach (var (sname, rect) in stages)
+            {
+                var frog = new Choreographer { Stage = rect, IconSize = 48, Amp = 2 };
+                frog.SetMode(DanceMode.Naiwa, 0, GridHomes(48, 1920, 1080));
+                Pose[] rest = frog.Poses(48, new Tempo { Beat = 0 });
+                Pose[] laugh = frog.Poses(48, new Tempo { Beat = 2.25 });
+                Pose[] hop = frog.Poses(48, new Tempo { Beat = 6.15 });
+                Pose[] repeat = frog.Poses(48, new Tempo { Beat = 8 });
+                double HandGap(Pose[] p) => M.Hypot(p[2].P.X - p[3].P.X, p[2].P.Y - p[3].P.Y);
+                bool matchesDance = laugh[0].P.Y < rest[0].P.Y && HandGap(laugh) < HandGap(rest) && hop[0].P.Y > rest[0].P.Y;
+                bool loops = true;
+                for (int i = 0; i < rest.Length; i++)
+                    loops &= M.Hypot(repeat[i].P.X - rest[i].P.X, repeat[i].P.Y - rest[i].P.Y) < 0.001;
+                bool fits = true;
+                for (int frame = 0; frame < 240; frame++)
+                {
+                    foreach (Pose p in frog.Poses(48, new Tempo { Beat = frame / 30.0 }))
+                        fits &= p.P.X >= rect.MinX && p.P.X <= rect.MaxX && p.P.Y >= rect.MinY && p.P.Y <= rect.MaxY;
+                }
+                Check(matchesDance && loops && fits, "奶蛙大笑 · " + sname + "：弯腰捧腹、抬头蹦跳，八拍循环，最大幅度时图标中心留在舞台内");
             }
 
             // 2b. 打篮球：幅度拉到最小 / 最大、鼓点脉冲拉满时，小人不出舞台，而且完全不受鼓点影响
@@ -212,7 +234,16 @@ namespace DesktopDance
                     {
                         string t = DanceModes.Title(m);
                         if (string.IsNullOrWhiteSpace(t) || !seen.Add(t)) both = false;
-                        if (DanceModes.LogName(m) != (m == DanceMode.Snake ? "列队" : m == DanceMode.Figure ? "打篮球" : m == DanceMode.Groove ? "律动" : "自由")) logStays = false;
+                        string expectedLog = m switch
+                        {
+                            DanceMode.Snake => "列队",
+                            DanceMode.Figure => "打篮球",
+                            DanceMode.Groove => "律动",
+                            DanceMode.Free => "自由",
+                            DanceMode.Naiwa => "奶蛙大笑",
+                            _ => "",
+                        };
+                        if (DanceModes.LogName(m) != expectedLog) logStays = false;
                     }
                 }
                 L.Current = Lang.En;
@@ -220,7 +251,7 @@ namespace DesktopDance
                 L.Current = Lang.Zh;
                 bool zh = DanceModes.Title(DanceMode.Figure) == "打篮球" && L.T("中", "en") == "中" && new Msg("中", "en").Text == "中";
                 L.Current = keep;
-                Check(both && en && zh, "界面语言：四个模式名中英文各一套，切换语言后立刻换过来");
+                Check(both && en && zh, "界面语言：所有模式名中英文各一套，切换语言后立刻换过来");
                 Check(logStays, "界面语言：日志里用的模式名始终是中文，不随界面语言变");
                 Check(L.Parse("zh") == Lang.Zh && L.Parse("EN") == Lang.En && L.Parse("") == null && L.Parse("fr") == null && L.Parse(null) == null
                       && L.Code(Lang.Zh) == "zh" && L.Code(Lang.En) == "en", "界面语言：设置文件里的 zh / en 能读能写，别的值当作没选过");
@@ -330,7 +361,7 @@ namespace DesktopDance
                 Save(host, Path.Combine(outDir, idx + "-" + mode.ToString().ToLowerInvariant() + ".jpg"));
                 idx++;
             }
-            Line("  离屏渲染：已画出原位和四种队形（" + (int)w + "x" + (int)h + "），图片在输出文件夹里");
+            Line("  离屏渲染：已画出原位和各模式的队形（" + (int)w + "x" + (int)h + "），图片在输出文件夹里");
         }
 
         static void Save(StageHost host, string path)

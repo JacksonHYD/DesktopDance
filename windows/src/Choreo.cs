@@ -3,11 +3,11 @@ using System.Collections.Generic;
 
 namespace DesktopDance
 {
-    public enum DanceMode { Snake = 0, Figure = 1, Groove = 2, Free = 3 }
+    public enum DanceMode { Snake = 0, Figure = 1, Groove = 2, Free = 3, Naiwa = 4 }
 
     public static class DanceModes
     {
-        public static readonly DanceMode[] All = { DanceMode.Snake, DanceMode.Figure, DanceMode.Groove, DanceMode.Free };
+        public static readonly DanceMode[] All = { DanceMode.Snake, DanceMode.Figure, DanceMode.Groove, DanceMode.Free, DanceMode.Naiwa };
 
         /// <summary>给用户看的模式名，跟着界面语言走（英文和 Mac 版一致）。</summary>
         public static string Title(DanceMode m)
@@ -17,6 +17,7 @@ namespace DesktopDance
                 case DanceMode.Snake: return L.T("列队", "Line");
                 case DanceMode.Figure: return L.T("打篮球", "Basketball");
                 case DanceMode.Groove: return L.T("律动", "Groove");
+                case DanceMode.Naiwa: return L.T("奶蛙大笑", "Laughing Frog");
                 default: return L.T("自由", "Free");
             }
         }
@@ -29,6 +30,7 @@ namespace DesktopDance
                 case DanceMode.Snake: return "列队";
                 case DanceMode.Figure: return "打篮球";
                 case DanceMode.Groove: return "律动";
+                case DanceMode.Naiwa: return "奶蛙大笑";
                 default: return "自由";
             }
         }
@@ -122,8 +124,101 @@ namespace DesktopDance
                 case DanceMode.Snake: return Snake(n, tempo);
                 case DanceMode.Figure: return Figure(n, tempo);
                 case DanceMode.Groove: return Groove(n, tempo);
+                case DanceMode.Naiwa: return Naiwa(n, tempo);
                 default: return Free(n, tempo);
             }
+        }
+
+        static readonly double[] NaiwaOutlineWeights = { 10, 6, 20, 8 };
+
+        // 八拍一轮：憋笑、弯腰捧腹、仰头跳两下，再回到原来的站姿。
+        Pose[] Naiwa(int n, Tempo tempo)
+        {
+            double beat = (tempo.Beat - modeBeat0) % 8;
+            double brace = M.Smooth((beat - 0.35) / 0.9) * (1 - M.Smooth((beat - 1.35) / 0.55));
+            double laugh = M.Smooth((beat - 1.35) / 0.45) * (1 - M.Smooth((beat - 5.15) / 0.8));
+            double chuckle = 0.5 - 0.5 * Math.Cos(Math.Tau * beat * 2);
+            double sway = Math.Sin(Math.Tau * (beat - 1.35) / 2.3);
+            double firstHop = Math.Sin(Math.PI * M.Clamp((beat - 5.75) / 0.8, 0, 1));
+            double secondHop = Math.Sin(Math.PI * M.Clamp((beat - 6.65) / 0.7, 0, 1));
+            double hop = firstHop + 0.68 * secondHop;
+            double amp = M.Clamp(Amp, 0.3, 2);
+            double fold = amp * (0.04 * brace + laugh * (0.08 + 0.035 * chuckle));
+            double tilt = amp * (laugh * (0.12 + 0.12 * sway) - 0.14 * hop);
+            double cos = Math.Cos(tilt), sin = Math.Sin(tilt);
+            double bounce = amp * (0.082 * hop + laugh * (-0.026 + 0.022 * chuckle));
+            double spread = 1 + amp * (0.045 * brace + 0.07 * laugh * chuckle);
+
+            // 跳起和弯腰也要在全屏与竖屏的取景范围内留出余量。
+            double unit = Math.Min(Stage.W, Stage.H) * 0.76;
+            double iconScale = Math.Min(1, unit / (IconSize * (3.3 + 0.115 * n)));
+            double cx = Stage.MidX + unit * amp * (0.035 * laugh * sway + 0.028 * (secondHop - firstHop));
+            double cy = Stage.MidY + unit * bounce;
+            var poses = new Pose[n];
+            int next = 0;
+
+            void Place(double x, double y, double scale, double angle, double z)
+            {
+                const double pivot = -0.10;
+                double dy = y - pivot;
+                // 腰以上压低并向前伸，眼睛和嘴随头一起折下去。
+                double upper = M.Clamp(dy / 0.48, 0, 1);
+                double px = spread * x + 0.55 * upper * fold;
+                double py = dy - upper * fold;
+                var p = new Vec(cx + unit * (cos * px + sin * py),
+                                cy + unit * (pivot - sin * px + cos * py));
+                poses[next++] = new Pose(p, tilt + angle, iconScale * scale, iconScale * scale, 1, z);
+            }
+
+            double eyeSize = 1.42 + 0.11 * laugh * chuckle;
+            for (int i = 0; i < Math.Min(n, 2); i++)
+            {
+                double x = n == 1 ? 0 : (i == 0 ? -0.147 : 0.147);
+                Place(x, 0.406, eyeSize, x, 4);
+            }
+            double hold = 0.3 * brace + 0.7 * laugh;
+            int hands = Math.Min(n - next, 2);
+            for (int i = 0; i < hands; i++)
+            {
+                double side = i == 0 ? -1 : 1;
+                Place(side * (0.258 - 0.115 * hold), -0.055 - 0.045 * hold + 0.017 * laugh * chuckle,
+                      1.13, side * (0.55 + 0.35 * hold), 3);
+            }
+
+            int remaining = n - next;
+            int[] counts = remaining >= 4 ? Allocate(remaining, NaiwaOutlineWeights) : new[] { 0, 0, remaining, 0 };
+            if (remaining >= 8 && counts[3] % 2 == 1)
+            {
+                // 两只脚用同样数量的图标。多出或少掉的一个由肚子补上。
+                int adjust = counts[3] == 1 ? 1 : -1;
+                counts[3] += adjust;
+                counts[2] -= adjust;
+            }
+            double mouthOpen = 0.027 + laugh * (0.043 + 0.035 * chuckle) + 0.050 * hop;
+            for (int i = 0; i < counts[0]; i++)
+            {
+                double a = Math.Tau * (i + 0.5) / counts[0] + Math.PI / 2;
+                Place(0.245 * Math.Cos(a), 0.227 + 0.133 * Math.Sin(a), 0.9, 0, 1);
+            }
+            for (int i = 0; i < counts[1]; i++)
+            {
+                double a = Math.PI * (1.11 + 0.78 * (i + 0.5) / counts[1]);
+                Place(0.151 * Math.Cos(a), 0.233 + mouthOpen * Math.Sin(a), 0.77, 0, 3);
+            }
+            for (int i = 0; i < counts[2]; i++)
+            {
+                double a = Math.Tau * (i + 0.5) / counts[2] - Math.PI / 2;
+                Place(0.292 * Math.Cos(a), -0.109 + 0.218 * Math.Sin(a), 0.96, 0, 0);
+            }
+            for (int i = 0; i < counts[3]; i++)
+            {
+                double side = i % 2 == 0 ? -1 : 1;
+                double toe = (i / 2 + 0.5) / ((counts[3] + 1) / 2);
+                double kick = side < 0 ? firstHop : secondHop;
+                Place(side * (0.121 + 0.108 * toe + 0.08 * amp * kick),
+                      -0.365 + 0.028 * toe + 0.041 * amp * kick, 0.92, side * (0.18 + 0.32 * kick), 2);
+            }
+            return poses;
         }
 
         // ---------- 列队：一小列 → 拉长 → S 形 ⇄ Y 形，波浪沿队伍传递 ----------

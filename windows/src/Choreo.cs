@@ -131,58 +131,74 @@ namespace DesktopDance
 
         static readonly double[] NaiwaOutlineWeights = { 10, 6, 20, 8 };
 
-        // 八拍一轮：憋笑、弯腰捧腹、仰头跳两下，再回到原来的站姿。
+        const double NaiwaReferenceSeconds = 4.30;
+        // 黄色轮廓上沿（纵坐标第 5 百分位）。4.30 秒处接回首帧。
+        static readonly (double Time, double Y)[] NaiwaSilhouette =
+        {
+            (0, 33.3), (1.00, 55.6), (1.30, 42.1), (2.25, 62.2),
+            (2.55, 54.3), (2.85, 61.7), (3.95, 32.4), (4.25, 35.6),
+            (NaiwaReferenceSeconds, 33.3)
+        };
+
+        static double NaiwaBend(double time)
+        {
+            int i = 1;
+            while (i < NaiwaSilhouette.Length - 1 && time > NaiwaSilhouette[i].Time) i++;
+            var (fromTime, fromY) = NaiwaSilhouette[i - 1];
+            var (toTime, toY) = NaiwaSilhouette[i];
+            double y = M.Lerp(fromY, toY, M.Smooth((time - fromTime) / (toTime - fromTime)));
+            return (y - 32.4) / (62.2 - 32.4);
+        }
+
         Pose[] Naiwa(int n, Tempo tempo)
         {
             double beat = (tempo.Beat - modeBeat0) % 8;
-            double brace = M.Smooth((beat - 0.35) / 0.9) * (1 - M.Smooth((beat - 1.35) / 0.55));
-            double laugh = M.Smooth((beat - 1.35) / 0.45) * (1 - M.Smooth((beat - 5.15) / 0.8));
-            double chuckle = 0.5 - 0.5 * Math.Cos(Math.Tau * beat * 2);
-            double sway = Math.Sin(Math.Tau * (beat - 1.35) / 2.3);
-            double firstHop = Math.Sin(Math.PI * M.Clamp((beat - 5.75) / 0.8, 0, 1));
-            double secondHop = Math.Sin(Math.PI * M.Clamp((beat - 6.65) / 0.7, 0, 1));
-            double hop = firstHop + 0.68 * secondHop;
+            if (beat < 0) beat += 8;
+            double time = beat * (NaiwaReferenceSeconds / 8);
             double amp = M.Clamp(Amp, 0.3, 2);
-            double fold = amp * (0.04 * brace + laugh * (0.08 + 0.035 * chuckle));
-            double tilt = amp * (laugh * (0.12 + 0.12 * sway) - 0.14 * hop);
-            double cos = Math.Cos(tilt), sin = Math.Sin(tilt);
-            double bounce = amp * (0.082 * hop + laugh * (-0.026 + 0.022 * chuckle));
-            double spread = 1 + amp * (0.045 * brace + 0.07 * laugh * chuckle);
+            double bend = amp * NaiwaBend(time);
+            double Accent(double start, double peak, double end) =>
+                M.Smooth((time - start) / (peak - start)) * M.Smooth((end - time) / (end - peak));
+            // 点头和张嘴各有一组重音，沿用轮廓曲线的时间轴。
+            double nod = Accent(0.26, 0.96, 1.28) + 0.90 * Accent(1.48, 2.20, 2.52)
+                         + 0.64 * Accent(2.55, 2.79, 3.16);
+            double jaw = Accent(0.15, 0.73, 1.23) + 0.82 * Accent(1.55, 2.04, 2.48)
+                         + 0.71 * Accent(2.59, 2.96, 3.28);
+            double nodAngle = -0.085 * amp * nod;
+            double cos = Math.Cos(nodAngle), sin = Math.Sin(nodAngle);
+            double mouthOpen = 0.027 + 0.052 * amp * jaw;
 
-            // 跳起和弯腰也要在全屏与竖屏的取景范围内留出余量。
             double unit = Math.Min(Stage.W, Stage.H) * 0.76;
             double iconScale = Math.Min(1, unit / (IconSize * (3.3 + 0.115 * n)));
-            double cx = Stage.MidX + unit * amp * (0.035 * laugh * sway + 0.028 * (secondHop - firstHop));
-            double cy = Stage.MidY + unit * bounce;
             var poses = new Pose[n];
             int next = 0;
 
-            void Place(double x, double y, double scale, double angle, double z)
+            void Place(double x, double y, double scale, double angle, double z, bool head = false)
             {
-                const double pivot = -0.10;
-                double dy = y - pivot;
-                // 腰以上压低并向前伸，眼睛和嘴随头一起折下去。
-                double upper = M.Clamp(dy / 0.48, 0, 1);
-                double px = spread * x + 0.55 * upper * fold;
-                double py = dy - upper * fold;
-                var p = new Vec(cx + unit * (cos * px + sin * py),
-                                cy + unit * (pivot - sin * px + cos * py));
-                poses[next++] = new Pose(p, tilt + angle, iconScale * scale, iconScale * scale, 1, z);
+                if (head)
+                {
+                    const double pivot = 0.227;
+                    double dy = y - pivot;
+                    (x, y) = (cos * x - sin * dy, pivot + sin * x + cos * dy - 0.026 * amp * nod);
+                    angle += nodAngle;
+                }
+                // 腰以上向前下方弯，腰以下锚定在舞台上。
+                double upper = M.Clamp((y + 0.18) / 0.58, 0, 1);
+                var p = new Vec(Stage.MidX + unit * (x + 0.064 * bend * upper),
+                                Stage.MidY + unit * (y - 0.128 * bend * upper));
+                poses[next++] = new Pose(p, angle - 0.16 * bend * upper, iconScale * scale, iconScale * scale, 1, z);
             }
 
-            double eyeSize = 1.42 + 0.11 * laugh * chuckle;
             for (int i = 0; i < Math.Min(n, 2); i++)
             {
                 double x = n == 1 ? 0 : (i == 0 ? -0.147 : 0.147);
-                Place(x, 0.406, eyeSize, x, 4);
+                Place(x, 0.406, 1.42, x, 4, head: true);
             }
-            double hold = 0.3 * brace + 0.7 * laugh;
             int hands = Math.Min(n - next, 2);
             for (int i = 0; i < hands; i++)
             {
                 double side = i == 0 ? -1 : 1;
-                Place(side * (0.258 - 0.115 * hold), -0.055 - 0.045 * hold + 0.017 * laugh * chuckle,
-                      1.13, side * (0.55 + 0.35 * hold), 3);
+                Place(side * 0.143, -0.100, 1.13, side * 0.90, 3);
             }
 
             int remaining = n - next;
@@ -194,16 +210,15 @@ namespace DesktopDance
                 counts[3] += adjust;
                 counts[2] -= adjust;
             }
-            double mouthOpen = 0.027 + laugh * (0.043 + 0.035 * chuckle) + 0.050 * hop;
             for (int i = 0; i < counts[0]; i++)
             {
                 double a = Math.Tau * (i + 0.5) / counts[0] + Math.PI / 2;
-                Place(0.245 * Math.Cos(a), 0.227 + 0.133 * Math.Sin(a), 0.9, 0, 1);
+                Place(0.245 * Math.Cos(a), 0.227 + 0.133 * Math.Sin(a), 0.9, 0, 1, head: true);
             }
             for (int i = 0; i < counts[1]; i++)
             {
                 double a = Math.PI * (1.11 + 0.78 * (i + 0.5) / counts[1]);
-                Place(0.151 * Math.Cos(a), 0.233 + mouthOpen * Math.Sin(a), 0.77, 0, 3);
+                Place(0.151 * Math.Cos(a), 0.233 + mouthOpen * Math.Sin(a), 0.77, 0, 3, head: true);
             }
             for (int i = 0; i < counts[2]; i++)
             {
@@ -214,9 +229,7 @@ namespace DesktopDance
             {
                 double side = i % 2 == 0 ? -1 : 1;
                 double toe = (i / 2 + 0.5) / ((counts[3] + 1) / 2);
-                double kick = side < 0 ? firstHop : secondHop;
-                Place(side * (0.121 + 0.108 * toe + 0.08 * amp * kick),
-                      -0.365 + 0.028 * toe + 0.041 * amp * kick, 0.92, side * (0.18 + 0.32 * kick), 2);
+                Place(side * (0.121 + 0.108 * toe), -0.365 + 0.028 * toe, 0.92, side * 0.18, 2);
             }
             return poses;
         }

@@ -140,21 +140,38 @@ namespace DesktopDance
                 var frog = new Choreographer { Stage = rect, IconSize = 48, Amp = 2 };
                 frog.SetMode(DanceMode.Naiwa, 0, GridHomes(48, 1920, 1080));
                 Pose[] rest = frog.Poses(48, new Tempo { Beat = 0 });
-                Pose[] laugh = frog.Poses(48, new Tempo { Beat = 2.25 });
-                Pose[] hop = frog.Poses(48, new Tempo { Beat = 6.15 });
+                const double deepestBend = 2.25 * 8 / 4.30;
+                Pose[] laugh = frog.Poses(48, new Tempo { Beat = deepestBend });
+                Pose[] rise = frog.Poses(48, new Tempo { Beat = 3.95 * 8 / 4.30 });
+                Pose[] beforeRepeat = frog.Poses(48, new Tempo { Beat = 7.9999 });
                 Pose[] repeat = frog.Poses(48, new Tempo { Beat = 8 });
-                double HandGap(Pose[] p) => M.Hypot(p[2].P.X - p[3].P.X, p[2].P.Y - p[3].P.Y);
-                bool matchesDance = laugh[0].P.Y < rest[0].P.Y && HandGap(laugh) < HandGap(rest) && hop[0].P.Y > rest[0].P.Y;
-                bool loops = true;
+                double drop = rest[0].P.Y - laugh[0].P.Y;
+                bool matchesDance = drop > 0 && rise[0].P.Y > laugh[0].P.Y
+                                    && Math.Abs(rest[2].P.Y - laugh[2].P.Y) < drop / 4;
+                bool loops = true, feetPlanted = true, fits = true;
                 for (int i = 0; i < rest.Length; i++)
-                    loops &= M.Hypot(repeat[i].P.X - rest[i].P.X, repeat[i].P.Y - rest[i].P.Y) < 0.001;
-                bool fits = true;
-                for (int frame = 0; frame < 240; frame++)
                 {
-                    foreach (Pose p in frog.Poses(48, new Tempo { Beat = frame / 30.0 }))
-                        fits &= p.P.X >= rect.MinX && p.P.X <= rect.MaxX && p.P.Y >= rect.MinY && p.P.Y <= rect.MaxY;
+                    loops &= M.Hypot(repeat[i].P.X - rest[i].P.X, repeat[i].P.Y - rest[i].P.Y) < 0.001;
+                    loops &= M.Hypot(beforeRepeat[i].P.X - rest[i].P.X, beforeRepeat[i].P.Y - rest[i].P.Y) < 0.01;
                 }
-                Check(matchesDance && loops && fits, "奶蛙大笑 · " + sname + "：弯腰捧腹、抬头蹦跳，八拍循环，最大幅度时图标中心留在舞台内");
+                foreach (double amp in new[] { 0.3, 2.0 })
+                {
+                    frog.Amp = amp;
+                    for (int frame = 0; frame < 240; frame++)
+                    {
+                        Pose[] poses = frog.Poses(48, new Tempo { Beat = frame / 30.0 });
+                        for (int i = 0; i < poses.Length; i++)
+                        {
+                            Pose p = poses[i];
+                            fits &= p.P.X >= rect.MinX && p.P.X <= rect.MaxX && p.P.Y >= rect.MinY && p.P.Y <= rect.MaxY;
+                            if (p.Z == 2) feetPlanted &= p.P.X == rest[i].P.X && p.P.Y == rest[i].P.Y;
+                        }
+                    }
+                }
+                frog.Amp = 0.3;
+                double smallDrop = frog.Poses(48, new Tempo { Beat = 0 })[0].P.Y - frog.Poses(48, new Tempo { Beat = deepestBend })[0].P.Y;
+                Check(matchesDance && loops && fits && feetPlanted && smallDrop > 0 && smallDrop < drop,
+                      "奶蛙大笑 · " + sname + "：弯腰、起身、双脚固定，八拍无跳变，幅度有效且图标中心留在舞台内");
             }
 
             // 2b. 打篮球：幅度拉到最小 / 最大、鼓点脉冲拉满时，小人不出舞台，而且完全不受鼓点影响

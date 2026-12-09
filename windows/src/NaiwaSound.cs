@@ -10,7 +10,10 @@ namespace DesktopDance
     internal sealed class NaiwaSound
     {
         const string Resource = "naiwa-laugh.wav";
-        public static bool Available { get; } = typeof(NaiwaSound).Assembly.GetManifestResourceInfo(Resource) != null;
+        static string SoundFile => Path.Combine(AppContext.BaseDirectory, Resource);
+
+        public static bool Available => typeof(NaiwaSound).Assembly.GetManifestResourceInfo(Resource) != null
+            || File.Exists(SoundFile);
 
         readonly Lazy<LaughLoop> loop = new Lazy<LaughLoop>(() => new LaughLoop());
         WasapiOut? player;
@@ -89,8 +92,9 @@ namespace DesktopDance
 
             public LaughLoop()
             {
-                using Stream stream = typeof(NaiwaSound).Assembly.GetManifestResourceStream(Resource)
-                    ?? throw new InvalidDataException("No Laughing Frog soundtrack was embedded.");
+                using Stream stream = File.Exists(SoundFile) ? File.OpenRead(SoundFile)
+                    : typeof(NaiwaSound).Assembly.GetManifestResourceStream(Resource)
+                        ?? throw new InvalidDataException("No Laughing Frog soundtrack was found.");
                 using var wav = new WaveFileReader(stream);
                 WaveFormat = wav.WaveFormat;
                 if (WaveFormat.Encoding != WaveFormatEncoding.Pcm || WaveFormat.Channels != 1 || WaveFormat.BitsPerSample != 16)

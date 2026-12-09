@@ -55,7 +55,7 @@ namespace DesktopDance
             controller.BallName = settings.BallName;
             controller.UseSystemAudio = settings.FollowSystemAudio;
             controller.PlayNaiwaSound = settings.PlayNaiwaSound;
-            if (Array.IndexOf(args, "--naiwa") >= 0)
+            if (!live || Array.IndexOf(args, "--naiwa") >= 0)
             {
                 controller.Mode = DanceMode.Naiwa;
                 controller.ShowLabels = false;

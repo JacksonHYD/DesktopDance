@@ -15,13 +15,12 @@
 
 需要 64 位的 Windows 10（1809 或更新）或 Windows 11。
 
-1. 点这里直接下载：[DesktopDance-win.exe](https://github.com/jiafufang63-cpu/DesktopDance/releases/download/win-v1.0/DesktopDance-win.exe)
-   （或者到本仓库的 [Releases](https://github.com/jiafufang63-cpu/DesktopDance/releases) 页面找 `DesktopDance-win.exe`）。
+1. 点这里直接下载 [DesktopDance-Naiwa-win.exe](https://github.com/JacksonHYD/DesktopDance/releases/latest/download/DesktopDance-Naiwa-win.exe)。历史版本见 [Releases](https://github.com/JacksonHYD/DesktopDance/releases)。
 2. 文件大约 60～80 MB——里面自带了运行库，所以**不用**另外安装 .NET 之类的东西。放在哪个文件夹都行。
 
 ## 第一次打开
 
-1. 双击 `DesktopDance-win.exe`。
+1. 双击 `DesktopDance-Naiwa-win.exe`。
 2. Windows 会弹一个大窗口「Windows 已保护你的电脑」。这是因为这个程序没有花钱买微软的签名，不是因为它有问题。
    点 **「更多信息」**，再点下面出现的 **「仍要运行」**。只有第一次需要这样。
 3. 第一次启动要等几秒（它在解开自带的运行库）。之后屏幕左下角会出现一个小控制窗口。
@@ -50,7 +49,7 @@
 
 动作文件 [motion/naiwa-outline.json](../motion/naiwa-outline.json) 保存点坐标、头部锚点、眼线透明度和每帧时长。头部外轮廓和五官共用头顶及两侧颈部锚点。嘴部依据四张红线标注沿外唇取点，短时断掉的眼线用相邻帧在头部坐标中接续。可用 [trace_naiwa.py](tools/trace_naiwa.py) 从原 GIF 和时间对齐的稳定描边 GIF 重新提取。
 
-构建时可在 `windows/` 放入 `naiwa-laugh.wav`（4.30 秒、单声道、16 位 PCM），本地打包会嵌入音轨。奶蛙模式的「播放奶蛙笑声」默认开启，跟随动作起停和速度；取消勾选后可跟随电脑播放的音乐。本机版的笑声取自 [Naiwa 桌宠仓库公开提供的音频](https://github.com/yugh6/Naiwa/blob/72c763fe1349fb08a06f976e1709f4f5f80e09c7/%E5%8E%9F%E7%89%88%E7%AC%91%E5%A3%B0.wav)，裁取 4.30 秒并淡出。
+公开版内置一段可自由使用的配音，开箱即可播放。它剪自 Eneasz 的 [Male Laughter.wav](https://freesound.org/people/Eneasz/sounds/119459/)，采用 [CC0](https://creativecommons.org/publicdomain/zero/1.0/)，处理为 4.30 秒循环。要换音轨，可将你有权使用的 `naiwa-laugh.wav`（4.30 秒、单声道、16 位 PCM）放到 EXE 同目录。
 
 ## 它怎么保证桌面不出事
 

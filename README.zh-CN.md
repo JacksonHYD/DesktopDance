@@ -2,6 +2,16 @@
 
 # 桌面图标跳舞 · DesktopDance
 
+## 奶蛙大笑 · Windows 版
+
+![奶蛙捧腹弯腰又仰头笑](docs/naiwa.gif)
+
+这个分支加入了 4.30 秒循环的「奶蛙大笑」。桌面图标沿外轮廓、眼睛、外唇和捧腹的双手移动，最多可调到 192 个。双击打开后点「开始蹦迪」，按 `Esc` 恢复桌面。
+
+[下载 DesktopDance-Naiwa-win.exe](https://github.com/JacksonHYD/DesktopDance/releases/latest/download/DesktopDance-Naiwa-win.exe) · [Windows 使用说明](windows/README.md)
+
+改自 [Jennifer Fang 的 DesktopDance](https://github.com/jiafufang63-cpu/DesktopDance)，沿用 [PolyForm Noncommercial 1.0.0 许可](LICENSE)。下面是上游版本的说明。
+
 **你桌面上的图标，会自己站起来打篮球。**
 
 点一下「开始蹦迪」，桌面上的文件和应用图标就拼成一个小人：运球、转身，你放的歌越快，它打得越快。按一下 `Esc`，所有图标回到原位。

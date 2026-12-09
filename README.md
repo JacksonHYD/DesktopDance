@@ -2,6 +2,16 @@
 
 # DesktopDance
 
+## Laughing Frog for Windows
+
+![Laughing Frog animation](docs/naiwa.gif)
+
+This fork adds a 4.30-second Laughing Frog dance. Desktop icons form the outline, eyes, outer lip and hands. The Windows build opens in this mode and supports up to 192 icons.
+
+[Download DesktopDance-Naiwa-win.exe](https://github.com/JacksonHYD/DesktopDance/releases/latest/download/DesktopDance-Naiwa-win.exe) · [Windows instructions](windows/README.md)
+
+Based on [Jennifer Fang's DesktopDance](https://github.com/jiafufang63-cpu/DesktopDance), under the same [PolyForm Noncommercial 1.0.0 license](LICENSE). The sections below describe the upstream release.
+
 **The icons on your desktop get up and play basketball.**
 
 Click **Start** and your files and app icons assemble into a little figure that dribbles and spins. The faster your music, the faster it plays. Press `Esc` and every icon is back where it was.

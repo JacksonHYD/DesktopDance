@@ -23,8 +23,8 @@ namespace DesktopDance
         readonly CheckBox sysChk = new CheckBox();
         readonly Slider speedSlider = new Slider { Minimum = 0.5, Maximum = 2, Value = 1 };
         readonly Slider ampSlider = new Slider { Minimum = 0.3, Maximum = 2, Value = 1 };
-        readonly Slider countSlider = new Slider { Minimum = 12, Maximum = 96, Value = 48, IsSnapToTickEnabled = true, TickFrequency = 1 };
-        readonly TextBlock countLabel = new TextBlock { Text = "48", Width = 22, VerticalAlignment = VerticalAlignment.Center };
+        readonly Slider countSlider = new Slider { Minimum = 12, Maximum = DanceController.MaxTargetCount, Value = 48, IsSnapToTickEnabled = true, TickFrequency = 1 };
+        readonly TextBlock countLabel = new TextBlock { Text = "48", Width = 26, VerticalAlignment = VerticalAlignment.Center };
         readonly CheckBox labelChk = new CheckBox();
         readonly CheckBox hideChk = new CheckBox { FontSize = 11 };
         readonly ComboBox langBox = new ComboBox();

@@ -16,7 +16,7 @@ namespace DesktopDance
 
         // 默认节拍为 120 BPM，按原动图时长播放。音乐和速度滑块共用原有节拍时钟。
         public double Beats => durationMs / 500.0;
-        public static int DisplayCount(int sourceCount) => sourceCount > 0 ? Math.Max(64, sourceCount) : 0;
+        public static int DisplayCount(int sourceCount, int requested) => sourceCount > 0 ? Math.Max(64, requested) : 0;
 
         NaiwaOutline()
         {
@@ -63,7 +63,7 @@ namespace DesktopDance
                                         : M.Lerp(0.94, 1, M.Clamp(amplitude - 1, 0, 1));
             double fit = Math.Min(stage.W / width, stage.H / height) * zoom;
             double scale = Math.Min(0.68, fit * height / (iconSize * (16 + 0.22 * count)));
-            double faceScale = Math.Min(scale * 0.56, fit * 7 / iconSize);
+            double faceScale = Math.Min(scale * 0.68, fit * 7 / iconSize);
             var center = new Vec(stage.MidX, stage.MidY);
             int faceStart = from.Points.Length - faceCount;
             int visibleFace = Math.Min(faceCount, Math.Max(0, (count - 10) / 2));

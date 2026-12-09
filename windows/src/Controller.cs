@@ -37,6 +37,7 @@ namespace DesktopDance
     /// </summary>
     public sealed class DanceController
     {
+        public const int MaxTargetCount = 192;
         readonly Dispatcher dispatcher;
         public DanceState State { get; private set; } = DanceState.Idle;
         public event Action? Changed;
@@ -100,7 +101,8 @@ namespace DesktopDance
         LoadResult? load;
         int dancerCount;                 // items 里前这么多个在跳舞；后面的桌面图标留在原位不动
         int copyStart;                   // 奶蛙模式可复用的额外图形，排在所有真实图标与补位图标之后
-        int VisibleDancerCount => mode == DanceMode.Naiwa ? NaiwaOutline.DisplayCount(dancerCount) : dancerCount;
+        int naiwaDancerCount;
+        int VisibleDancerCount => mode == DanceMode.Naiwa ? naiwaDancerCount : dancerCount;
         int bystanders;                  // 留在原位不动的桌面图标有几个
         int loadedTarget;                // 现在场上这批图标是按哪个「数量」取的
         bool reloadForced, reloading;
@@ -228,7 +230,8 @@ namespace DesktopDance
             visibleLocal = new RectD((sc.WorkX - sc.MonX) / k, (sc.MonY + sc.MonH - sc.WorkY - sc.WorkH) / k, sc.WorkW / k, sc.WorkH / k);
             AssignHomes(res);
             copyStart = items.Count;
-            int copies = NaiwaOutline.DisplayCount(dancerCount) - dancerCount;
+            naiwaDancerCount = NaiwaOutline.DisplayCount(dancerCount, target);
+            int copies = naiwaDancerCount - dancerCount;
             if (copies > 0)
             {
                 items = new List<DancerItem>(items);

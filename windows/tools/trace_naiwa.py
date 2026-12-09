@@ -16,8 +16,8 @@ from scipy.optimize import linear_sum_assignment
 from scipy.spatial.distance import cdist
 
 
-OUTER_POINTS = 60
-INNER_POINTS = 36
+OUTER_POINTS = 126
+INNER_POINTS = 60
 # Eye centers and mouth bounds, annotated on the 155x208 source for each clear change of expression.
 FACE_KEYS = np.array([
     [0, 65, 25, 87, 26, 67, 31, 82, 36],
@@ -41,31 +41,60 @@ FACE_KEYS = np.array([
 ])
 
 
-def face_tracks(marks, mask):
-    """Tiny icon rows form two squint arcs and the perimeter of the open mouth."""
-    left, right, mouth_min, mouth_max = marks.reshape(4, 2)
+def face_tracks(marks, mask, lines):
+    """Use landmark windows to find the existing eyelid and mouth strokes."""
+    height, width = mask.shape
+    grid_scale = np.array([width / 155, height / 208])
+    left, right, mouth_min, mouth_max = marks.reshape(4, 2) * grid_scale
     axis = right - left
     axis /= np.linalg.norm(axis)
     down = np.array([-axis[1], axis[0]])
-    points = []
-    along = np.linspace(-1, 1, 4)
-    for eye, eye_width in ((left, 4.1), (right, 4.7)):
-        arc = np.outer(along * eye_width, axis) + np.outer(1.65 * along ** 2, down)
-        points.extend(eye + arc)
+    dark = np.uint8((lines < 145) & (mask != 0))
+    thickness = cv2.distanceTransform(dark, cv2.DIST_L2, 5)
+    margin = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
+    y, x = np.where(dark)
+    ink = np.column_stack([x, y])
+    # Prefer the middle of a dark stroke over its antialiased edge.
+    weight = 1.8 * thickness[y, x] + 0.18 * (145 - lines[y, x].astype(float)) / 145
+    selected = []
+    reserved = np.zeros(len(ink), dtype=bool)
 
-    center = (mouth_min + mouth_max) * 0.5
-    half_width, half_height = (mouth_max - mouth_min) * 0.5
-    angle = np.arange(10) * (2 * np.pi / 10)
-    mouth = np.outer(half_width * np.cos(angle), axis) + np.outer(half_height * np.sin(angle), down)
-    points.extend(center + mouth)
+    for eye in (left, right):
+        along = (ink - eye) @ axis
+        above = (ink - eye) @ down
+        radius_x, radius_y = grid_scale * [7.8, 4.5]
+        region = (along / radius_x) ** 2 + (above / radius_y) ** 2
+        indices = np.flatnonzero((region <= 1) & ~reserved)
+        if len(indices) < 4:
+            indices = np.argsort(region + reserved * 1000)[:12]
+        # Sample by the observed extent of the eyelid pixels, including partially hidden eyes.
+        positions = np.linspace(*np.percentile(along[indices], [12, 88]), 4)
+        cost = ((positions[:, None] - along[indices]) ** 2 + 1.15 * above[indices] ** 2
+                + np.maximum(0, 3 - margin[y[indices], x[indices]]) - weight[indices])
+        _, matched = linear_sum_assignment(cost)
+        picked = indices[matched]
+        selected.extend(picked)
+        reserved |= cdist(ink, ink[picked], 'sqeuclidean').min(axis=1) < 9
 
-    height, width = mask.shape
-    points = np.asarray(points) * [width / 155, height / 208]
-    y, x = np.where(cv2.distanceTransform(mask, cv2.DIST_L2, 5) >= 3)
-    inside = np.column_stack([x, y])
-    # Keep a small margin around the facial features when the head turns edge-on.
-    _, chosen = linear_sum_assignment(cdist(points, inside, 'sqeuclidean'))
-    return inside[chosen]
+    midpoint = (mouth_min + mouth_max) * 0.5
+    half_size = (mouth_max - mouth_min) * 0.5
+    relative = (ink - midpoint) / half_size
+    # Rank each direction by the actual ink in the mouth window. A darker outer lip
+    # gets priority over a shorter internal tooth line in the same direction.
+    pad = grid_scale * [1.5, 1.5]
+    outside = np.maximum(np.abs(ink - midpoint) - half_size - pad, 0)
+    region = np.sum(outside ** 2, axis=1)
+    indices = np.flatnonzero((region == 0) & ~reserved)
+    if len(indices) < 10:
+        indices = np.argsort(region + reserved * 1000)[:32]
+    angles = np.arctan2(relative[indices, 1], relative[indices, 0])
+    directions = np.linspace(0, 2 * np.pi, 10, endpoint=False)
+    radial = np.linalg.norm(relative[indices], axis=1)
+    cost = (27 * (1 - np.cos(angles - directions[:, None])) + 12 * (radial - 1) ** 2
+            - weight[indices] + 1.4 * np.maximum(0, 2 - margin[y[indices], x[indices]]))
+    _, matched = linear_sum_assignment(cost)
+    selected.extend(indices[matched])
+    return ink[selected]
 
 
 def read_gif(path, mode):
@@ -184,8 +213,11 @@ def generate(source_path, line_path):
         motion = cv2.resize(source, (width, height), interpolation=cv2.INTER_CUBIC)
         mask = cv2.resize(np.uint8(alpha), (width, height), interpolation=cv2.INTER_NEAREST)
         frames.append(cv2.GaussianBlur(motion, (0, 0), 0.65))
-        curves.append(outline(mask, lines < 145))
-        facial_points = face_tracks(features, mask)
+        facial_points = face_tracks(features, mask, lines)
+        assert (lines[facial_points[:, 1], facial_points[:, 0]] < 145).all()
+        ink = lines < 145
+        ink[facial_points[:, 1], facial_points[:, 0]] = False
+        curves.append(outline(mask, ink))
         face.append(facial_points)
         pool = inside_points(mask, lines, facial_points)
         if len(pool) < INNER_POINTS:

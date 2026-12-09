@@ -94,7 +94,7 @@ namespace DesktopDance
                 ("全屏", new RectD(56, 40, 1920 - 112, 1040 - 70)),
                 ("竖屏", new RectD(697, 40, 525, 1040 - 70)),
             };
-            foreach (int n in new[] { 5, 12, 48, 96 })
+            foreach (int n in new[] { 5, 12, 48, 96, DanceController.MaxTargetCount })
             {
                 foreach (var (sname, rect) in stages)
                 {
@@ -158,7 +158,7 @@ namespace DesktopDance
                     frog.Amp = amp;
                     for (int frame = 0; frame < 240; frame++)
                     {
-                        foreach (Pose p in frog.Poses(96, new Tempo { Beat = frame * loopBeats / 240 }))
+                        foreach (Pose p in frog.Poses(DanceController.MaxTargetCount, new Tempo { Beat = frame * loopBeats / 240 }))
                         {
                             double radius = 24 * p.Sx;
                             fits &= p.P.X - radius >= rect.MinX && p.P.X + radius <= rect.MaxX
@@ -169,7 +169,7 @@ namespace DesktopDance
                 frog.Amp = 0.3;
                 Pose[] small = frog.Poses(48, new Tempo { Beat = 0 });
                 bool zooms = Math.Abs(small[0].P.Y - rect.MidY) < Math.Abs(rest[0].P.Y - rect.MidY);
-                int display = NaiwaOutline.DisplayCount(32);
+                int display = NaiwaOutline.DisplayCount(32, 32);
                 Pose[] lipsClosed = frog.Poses(display, new Tempo { Beat = 0 });
                 Pose[] lipsOpen = frog.Poses(display, new Tempo { Beat = 4.5 });
                 double MouthHeight(Pose[] poses)
@@ -184,7 +184,8 @@ namespace DesktopDance
                 }
                 bool faceOpens = MouthHeight(lipsOpen) > MouthHeight(lipsClosed) * 2
                               && lipsOpen[^1].Sx < lipsOpen[0].Sx;
-                bool fill = display == 64 && lipsOpen.Length == display && NaiwaOutline.DisplayCount(96) == 96;
+                int maximum = DanceController.MaxTargetCount;
+                bool fill = display == 64 && lipsOpen.Length == display && NaiwaOutline.DisplayCount(72, maximum) == maximum;
                 Check(restTop > laughTop && loops && fits && zooms && faceOpens && fill && Math.Abs(loopBeats / 2 - 4.30) < 0.0001,
                       "奶蛙大笑 · " + sname + "：轮廓随动作弯腰，小图标绘制张嘴，32 个来源复用到 64 个位置，4.30 秒接回首帧");
             }

@@ -88,7 +88,7 @@ namespace DesktopDance
     /// </summary>
     public static class DesktopLoader
     {
-        public const int MaxDesktopItems = 140;
+        public const int MaxDesktopItems = DanceController.MaxTargetCount;
 
         sealed class ViewItem
         {

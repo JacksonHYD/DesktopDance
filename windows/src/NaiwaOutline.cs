@@ -12,10 +12,11 @@ namespace DesktopDance
         readonly record struct Frame(int StartMs, Vec[] Points);
 
         readonly Frame[] frames;
-        readonly int width, height, outerCount, durationMs;
+        readonly int width, height, outerCount, faceCount, durationMs;
 
         // 默认节拍为 120 BPM，按原动图时长播放。音乐和速度滑块共用原有节拍时钟。
         public double Beats => durationMs / 500.0;
+        public static int DisplayCount(int sourceCount) => sourceCount > 0 ? Math.Max(64, sourceCount) : 0;
 
         NaiwaOutline()
         {
@@ -26,10 +27,11 @@ namespace DesktopDance
             width = root.GetProperty("width").GetInt32();
             height = root.GetProperty("height").GetInt32();
             outerCount = root.GetProperty("outerCount").GetInt32();
+            faceCount = root.GetProperty("faceCount").GetInt32();
             JsonElement rows = root.GetProperty("frames");
             frames = new Frame[rows.GetArrayLength()];
             int pointCount = (rows[0].GetArrayLength() - 1) / 2;
-            if (width <= 0 || height <= 0 || outerCount < 3 || pointCount <= outerCount)
+            if (width <= 0 || height <= 0 || outerCount < 3 || faceCount < 1 || pointCount <= outerCount + faceCount)
                 throw new InvalidDataException("Invalid Laughing Frog outline dimensions.");
             int elapsed = 0, frame = 0;
             foreach (JsonElement row in rows.EnumerateArray())
@@ -61,13 +63,28 @@ namespace DesktopDance
                                         : M.Lerp(0.94, 1, M.Clamp(amplitude - 1, 0, 1));
             double fit = Math.Min(stage.W / width, stage.H / height) * zoom;
             double scale = Math.Min(0.68, fit * height / (iconSize * (16 + 0.22 * count)));
+            double faceScale = Math.Min(scale * 0.56, fit * 7 / iconSize);
             var center = new Vec(stage.MidX, stage.MidY);
-            int insideCount = from.Points.Length - outerCount;
-            int placeOnOuter = Math.Max(count - insideCount, Math.Max(1, (int)M.Round(count * 0.625)));
+            int faceStart = from.Points.Length - faceCount;
+            int visibleFace = Math.Min(faceCount, Math.Max(0, (count - 10) / 2));
+            int bodyCount = count - visibleFace;
+            int insideCount = faceStart - outerCount;
+            int placeOnOuter = Math.Max(bodyCount - insideCount, Math.Max(1, (int)M.Round(bodyCount * 0.72)));
+            var face = new Vec[visibleFace];
+            for (int j = 0; j < face.Length; j++)
+            {
+                int index = faceStart + j * faceCount / visibleFace;
+                face[j] = M.Lerp(from.Points[index], to.Points[index], mix);
+            }
 
             var poses = new Pose[count];
             for (int j = 0; j < count; j++)
             {
+                if (j >= bodyCount)
+                {
+                    poses[j] = new Pose(center + face[j - bodyCount] * fit, 0, faceScale, faceScale, 1, j);
+                    continue;
+                }
                 Vec point;
                 if (j < placeOnOuter)
                 {
@@ -87,7 +104,12 @@ namespace DesktopDance
                     int index = outerCount + j - placeOnOuter;
                     point = M.Lerp(from.Points[index], to.Points[index], mix);
                 }
-                poses[j] = new Pose(center + point * fit, 0, scale, scale, 1, j);
+                // 靠近脸的外轮廓也略缩小，避免遮住眼睛和嘴边的图标。
+                double nearest = 16;
+                foreach (Vec feature in face)
+                    nearest = Math.Min(nearest, M.Hypot(point.X - feature.X, point.Y - feature.Y));
+                double bodyScale = scale * M.Lerp(0.52, 1, M.Smooth((nearest - 4) / 12));
+                poses[j] = new Pose(center + point * fit, 0, bodyScale, bodyScale, 1, j);
             }
             return poses;
         }

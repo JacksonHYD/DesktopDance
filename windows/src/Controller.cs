@@ -99,6 +99,8 @@ namespace DesktopDance
         List<DancerItem> items = new List<DancerItem>();
         LoadResult? load;
         int dancerCount;                 // items 里前这么多个在跳舞；后面的桌面图标留在原位不动
+        int copyStart;                   // 奶蛙模式可复用的额外图形，排在所有真实图标与补位图标之后
+        int VisibleDancerCount => mode == DanceMode.Naiwa ? NaiwaOutline.DisplayCount(dancerCount) : dancerCount;
         int bystanders;                  // 留在原位不动的桌面图标有几个
         int loadedTarget;                // 现在场上这批图标是按哪个「数量」取的
         bool reloadForced, reloading;
@@ -147,7 +149,7 @@ namespace DesktopDance
         public string BallInUse => choreo.BallIndex >= 0 && choreo.BallIndex < items.Count ? items[choreo.BallIndex].Name : "";
         /// <summary>最近一帧每个图标画在哪（只读着用，别改）。</summary>
         public Pose[] CurrentPoses => lastPoses;
-        public int GuestCount => Math.Max(0, items.Count - DesktopCount);
+        public int GuestCount => Math.Max(0, (load?.Items.Count ?? 0) - DesktopCount);
 
         void SetState(DanceState s) { State = s; Changed?.Invoke(); }
 
@@ -225,6 +227,17 @@ namespace DesktopDance
             stageH = sc.MonH / k;
             visibleLocal = new RectD((sc.WorkX - sc.MonX) / k, (sc.MonY + sc.MonH - sc.WorkY - sc.WorkH) / k, sc.WorkW / k, sc.WorkH / k);
             AssignHomes(res);
+            copyStart = items.Count;
+            int copies = NaiwaOutline.DisplayCount(dancerCount) - dancerCount;
+            if (copies > 0)
+            {
+                items = new List<DancerItem>(items);
+                for (int i = 0; i < copies; i++)
+                {
+                    DancerItem original = items[i % dancerCount];
+                    items.Add(new DancerItem { Icon = original.Icon, Home = original.Home, IsGuest = true });
+                }
+            }
             curtainNote = res.CurtainNote;
             curtainProblem = res.CurtainProblem;
 
@@ -326,7 +339,8 @@ namespace DesktopDance
             if (!reload) StartAudio();
             if (NeedsReload) ScheduleReload();
             Log.Write("打篮球动作：" + (choreo.Clip == null ? "手写动作（没有动作数据）" : "动作数据 " + choreo.Clip.Duration.ToString("0.0") + " 秒"));
-            Log.Write((reload ? "重新排队：" : "开始：") + "跳舞 " + dancerCount + " 个，留在原位 " + bystanders + " 个；桌面图标 " + DesktopCount + " 个，补位 " + GuestCount + " 个，模式 " + DanceModes.LogName(mode) + "，" + curtainNote +
+            string copies = VisibleDancerCount > dancerCount ? "（描边显示 " + VisibleDancerCount + " 个）" : "";
+            Log.Write((reload ? "重新排队：" : "开始：") + "跳舞 " + dancerCount + " 个" + copies + "，留在原位 " + bystanders + " 个；桌面图标 " + DesktopCount + " 个，补位 " + GuestCount + " 个，模式 " + DanceModes.LogName(mode) + "，" + curtainNote +
                       "，图标位置" + (res.PositionsFromShell ? "来自资源管理器" : "未知（从默认网格出发）"));
         }
 
@@ -595,11 +609,13 @@ namespace DesktopDance
         /// <summary>跳舞的那一批后面接上不跳的：桌面图标留在原位不动；没上场的借用图标不显示。</summary>
         Pose[] WithBystanders(Pose[] dancing)
         {
-            if (dancing.Length >= items.Count) return dancing;
+            if (dancerCount == items.Count) return dancing;
             var all = new Pose[items.Count];
-            Array.Copy(dancing, all, dancing.Length);
-            for (int i = dancing.Length; i < all.Length; i++)
+            Array.Copy(dancing, all, dancerCount);
+            for (int i = dancerCount; i < all.Length; i++)
                 all[i] = new Pose(items[i].Home, 0, 1, 1, items[i].IsGuest ? 0 : 1, i - 10000);     // z 很小：跳舞的图标从它们上面经过
+            if (dancing.Length > dancerCount)
+                Array.Copy(dancing, dancerCount, all, copyStart, dancing.Length - dancerCount);
             return all;
         }
 
@@ -689,7 +705,7 @@ namespace DesktopDance
                     DanceMode[] all = DanceModes.All;
                     Mode = all[(Array.IndexOf(all, mode) + 1) % all.Length];
                 }
-                poses = WithBystanders(choreo.Poses(dancerCount, new Tempo { Beat = clock.Beat, DBeat = dBeat, Dt = dt, Energy = clock.Energy, Pulse = clock.Pulse }));
+                poses = WithBystanders(choreo.Poses(VisibleDancerCount, new Tempo { Beat = clock.Beat, DBeat = dBeat, Dt = dt, Energy = clock.Energy, Pulse = clock.Pulse }));
             }
 
             Pose[]? startPoses = transFrom;
@@ -697,8 +713,9 @@ namespace DesktopDance
             {
                 double el = now - transStart;
                 int n = Math.Max(poses.Length, 1);
-                for (int i = 0; i < poses.Length && i < dancerCount; i++)
+                for (int i = 0; i < poses.Length; i++)
                 {
+                    if (i >= dancerCount && i < copyStart) continue;
                     double ti = (el - transStagger * i / n) / transDur;
                     poses[i] = Pose.Mix(startPoses[i], poses[i], M.Smooth(ti));
                 }
@@ -716,8 +733,9 @@ namespace DesktopDance
 
             // 不让任何跳舞的图标跑到任务栏下面或屏幕外面（留在原位的不用管）
             RectD safe = visibleLocal.Inset(22, 22);
-            for (int i = 0; i < poses.Length && i < dancerCount; i++)
+            for (int i = 0; i < poses.Length; i++)
             {
+                if (i >= dancerCount && i < copyStart) continue;
                 Vec p = poses[i].P;
                 poses[i].P = new Vec(M.Clamp(p.X, safe.MinX, safe.MaxX), M.Clamp(p.Y, safe.MinY, safe.MaxY));
             }
@@ -753,6 +771,8 @@ namespace DesktopDance
                         parts.Add(bystanders > 0
                             ? L.T(dancerCount + " 个图标在跳，其余 " + bystanders + " 个留在原位", dancerCount + " icons dancing, the other " + bystanders + " stay in place")
                             : L.T("桌面图标 " + DesktopCount + " + 补位 " + GuestCount, "Desktop icons " + DesktopCount + " + borrowed " + GuestCount));
+                        if (VisibleDancerCount > dancerCount)
+                            parts.Add(L.T("图标复用 · 描边显示 " + VisibleDancerCount + " 个", "Reusing icons · outline displays " + VisibleDancerCount));
                         if (reloading) parts.Add(L.T("正在按新的数量重新排队…", "Rearranging for the new number…"));
                         parts.Add(audioNote.Text + " · " + Bpm + " BPM · " + Fps + " fps");
                         if (mode == DanceMode.Figure && Math.Abs(tempoRate - 1) > 0.02)

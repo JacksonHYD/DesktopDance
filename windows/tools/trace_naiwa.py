@@ -11,12 +11,61 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PIL import Image, ImageSequence
+from scipy.interpolate import PchipInterpolator
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial.distance import cdist
 
 
 OUTER_POINTS = 60
 INNER_POINTS = 36
+# Eye centers and mouth bounds, annotated on the 155x208 source for each clear change of expression.
+FACE_KEYS = np.array([
+    [0, 65, 25, 87, 26, 67, 31, 82, 36],
+    [6, 69, 25, 89, 28, 68, 29, 86, 36],
+    [8, 58, 28, 78, 28, 56, 33, 81, 46],
+    [9, 52, 30, 75, 29, 52, 34, 78, 53],
+    [10, 38, 51, 61, 45, 42, 52, 66, 71],
+    [12, 34, 56, 56, 53, 36, 60, 63, 79],
+    [16, 32, 69, 52, 63, 36, 70, 60, 89],
+    [20, 29, 64, 49, 58, 33, 64, 59, 87],
+    [24, 36, 53, 57, 48, 39, 55, 63, 77],
+    [32, 24, 72, 43, 66, 30, 73, 52, 93],
+    [40, 17, 81, 33, 73, 24, 76, 49, 98],
+    [47, 29, 66, 49, 59, 31, 61, 58, 84],
+    [56, 25, 70, 45, 63, 30, 68, 53, 88],
+    [64, 30, 58, 50, 55, 33, 61, 59, 80],
+    [67, 41, 44, 62, 41, 43, 47, 68, 64],
+    [72, 58, 29, 80, 27, 56, 33, 82, 52],
+    [78, 64, 26, 85, 27, 64, 31, 90, 51],
+    [79, 65, 25, 87, 26, 67, 31, 82, 36],
+])
+
+
+def face_tracks(marks, mask):
+    """Tiny icon rows form two squint arcs and the perimeter of the open mouth."""
+    left, right, mouth_min, mouth_max = marks.reshape(4, 2)
+    axis = right - left
+    axis /= np.linalg.norm(axis)
+    down = np.array([-axis[1], axis[0]])
+    points = []
+    along = np.linspace(-1, 1, 4)
+    for eye, eye_width in ((left, 4.1), (right, 4.7)):
+        arc = np.outer(along * eye_width, axis) + np.outer(1.65 * along ** 2, down)
+        points.extend(eye + arc)
+
+    center = (mouth_min + mouth_max) * 0.5
+    half_width, half_height = (mouth_max - mouth_min) * 0.5
+    angle = np.arange(10) * (2 * np.pi / 10)
+    mouth = np.outer(half_width * np.cos(angle), axis) + np.outer(half_height * np.sin(angle), down)
+    points.extend(center + mouth)
+
+    height, width = mask.shape
+    points = np.asarray(points) * [width / 155, height / 208]
+    y, x = np.where(cv2.distanceTransform(mask, cv2.DIST_L2, 5) >= 3)
+    inside = np.column_stack([x, y])
+    # Keep a small margin around the facial features when the head turns edge-on.
+    _, chosen = linear_sum_assignment(cdist(points, inside, 'sqeuclidean'))
+    return inside[chosen]
 
 
 def read_gif(path, mode):
@@ -41,21 +90,22 @@ def outline(mask, ink):
     return dark[np.argmin(cdist(sampled, dark, 'sqeuclidean'), axis=1)].astype(float)
 
 
-def inside_points(mask, gray):
+def inside_points(mask, gray, face):
     away_from_outline = cv2.distanceTransform(mask, cv2.DIST_L2, 5) > 6
     dark = np.uint8((gray < 145) & away_from_outline)
     _, labels, stats, _ = cv2.connectedComponentsWithStats(dark, 8)
     keep = stats[:, cv2.CC_STAT_AREA] >= 8
     keep[0] = False
     y, x = np.where(keep[labels])
-    return np.column_stack([x, y]).astype(float)
+    pool = np.column_stack([x, y]).astype(float)
+    # The face already has dedicated points. Keep body icons off its small strokes.
+    return pool[cdist(pool, face).min(axis=1) > 10]
 
 
 def seed_inner(candidates, perimeter, size):
-    # These four positions on the first reference frame prioritize the eyes, smile and hands
-    # when there are only a few icons. Subsequent slots fill the rest of the linework.
+    # Preserve the hands and forearms ahead of less distinctive body strokes.
     width, height = size
-    marks = np.array([[67, 32], [45, 96], [67, 103], [81, 32], [87, 26], [73, 35]], dtype=float)
+    marks = np.array([[45, 96], [67, 103], [32, 99], [78, 101], [29, 82], [101, 82]], dtype=float)
     marks *= [width / 155, height / 208]
     closest = cdist(marks, candidates, 'sqeuclidean')
     _, picked = linear_sum_assignment(closest)
@@ -124,8 +174,10 @@ def generate(source_path, line_path):
         raise ValueError('Source and line-art frames must have the same timing.')
     height, width = line_art[0][0].shape
 
-    frames, curves, candidates = [], [], []
-    for (rgba, _), (lines, _) in zip(original, line_art):
+    frames, curves, candidates, face = [], [], [], []
+    times = np.r_[0, np.cumsum(durations)]
+    marks = PchipInterpolator(times[FACE_KEYS[:, 0]], FACE_KEYS[:, 1:], axis=0)(times[:-1])
+    for (rgba, _), (lines, _), features in zip(original, line_art, marks):
         alpha = rgba[:, :, 3] > 0
         source = cv2.cvtColor(rgba[:, :, :3].copy(), cv2.COLOR_RGB2GRAY)
         source[~alpha] = 255
@@ -133,15 +185,17 @@ def generate(source_path, line_path):
         mask = cv2.resize(np.uint8(alpha), (width, height), interpolation=cv2.INTER_NEAREST)
         frames.append(cv2.GaussianBlur(motion, (0, 0), 0.65))
         curves.append(outline(mask, lines < 145))
-        pool = inside_points(mask, lines)
+        facial_points = face_tracks(features, mask)
+        face.append(facial_points)
+        pool = inside_points(mask, lines, facial_points)
         if len(pool) < INNER_POINTS:
             raise ValueError('Too few persistent line pixels to place the interior icons.')
         candidates.append(pool)
 
     interior = track_inner(frames, candidates, curves)
-    points = np.concatenate([curves, interior], axis=1).round().astype(int)
+    points = np.concatenate([curves, interior, face], axis=1).round().astype(int)
     rows = np.concatenate([np.array(durations)[:, None], points.reshape(len(durations), -1)], axis=1)
-    return {'width': width, 'height': height, 'outerCount': OUTER_POINTS, 'frames': rows.tolist()}
+    return {'width': width, 'height': height, 'outerCount': OUTER_POINTS, 'faceCount': len(face[0]), 'frames': rows.tolist()}
 
 
 if __name__ == '__main__':

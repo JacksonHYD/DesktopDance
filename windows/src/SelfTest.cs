@@ -169,8 +169,24 @@ namespace DesktopDance
                 frog.Amp = 0.3;
                 Pose[] small = frog.Poses(48, new Tempo { Beat = 0 });
                 bool zooms = Math.Abs(small[0].P.Y - rect.MidY) < Math.Abs(rest[0].P.Y - rect.MidY);
-                Check(restTop > laughTop && loops && fits && zooms && Math.Abs(loopBeats / 2 - 4.30) < 0.0001,
-                      "奶蛙大笑 · " + sname + "：图标随轮廓弯腰，4.30 秒接回首帧，缩小后的图标完整留在舞台内");
+                int display = NaiwaOutline.DisplayCount(32);
+                Pose[] lipsClosed = frog.Poses(display, new Tempo { Beat = 0 });
+                Pose[] lipsOpen = frog.Poses(display, new Tempo { Beat = 4.5 });
+                double MouthHeight(Pose[] poses)
+                {
+                    double bottom = double.MaxValue, top = double.MinValue;
+                    for (int i = poses.Length - 10; i < poses.Length; i++)
+                    {
+                        bottom = Math.Min(bottom, poses[i].P.Y);
+                        top = Math.Max(top, poses[i].P.Y);
+                    }
+                    return top - bottom;
+                }
+                bool faceOpens = MouthHeight(lipsOpen) > MouthHeight(lipsClosed) * 2
+                              && lipsOpen[^1].Sx < lipsOpen[0].Sx;
+                bool fill = display == 64 && lipsOpen.Length == display && NaiwaOutline.DisplayCount(96) == 96;
+                Check(restTop > laughTop && loops && fits && zooms && faceOpens && fill && Math.Abs(loopBeats / 2 - 4.30) < 0.0001,
+                      "奶蛙大笑 · " + sname + "：轮廓随动作弯腰，小图标绘制张嘴，32 个来源复用到 64 个位置，4.30 秒接回首帧");
             }
 
             // 2b. 打篮球：幅度拉到最小 / 最大、鼓点脉冲拉满时，小人不出舞台，而且完全不受鼓点影响

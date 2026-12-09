@@ -153,13 +153,12 @@ namespace DesktopDance
             }
         }
 
-        /// <summary>hiddenIndex：即使显示名称，也把这个图标的名字藏起来（当篮球的那个，不然名字跟着球一起转）。</summary>
-        public void SetLabelsVisible(bool on, int hiddenIndex)
+        public void SetLabelsVisible(bool on)
         {
             for (int i = 0; i < nodes.Count; i++)
             {
                 DrawingVisual? lab = nodes[i].Label;
-                if (lab != null) lab.Opacity = on && i != hiddenIndex ? 1 : 0;
+                if (lab != null) lab.Opacity = on ? 1 : 0;
             }
         }
 

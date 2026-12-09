@@ -41,37 +41,20 @@ namespace DesktopDance
         readonly Dispatcher dispatcher;
         public DanceState State { get; private set; } = DanceState.Idle;
         public event Action? Changed;
-        public event Action? CatalogChanged;
         public readonly HotKeys HotKeys = new HotKeys();
 
         // ---- 设置（控制窗口直接改这些）----
-        DanceMode mode = DanceMode.Figure;
-        bool portrait, showGuide = true, showLabels = true, autoSwitch, useSystemAudio = true;
+        bool portrait, showGuide = true, showLabels, useSystemAudio = true;
         double amp = 1;
         int targetCount = 48;
-        string ballName = "";
 
-        public DanceMode Mode { get => mode; set { if (mode != value) { DanceMode previous = mode; mode = value; ModeChanged(previous); } } }
         public bool Portrait { get => portrait; set { if (portrait != value) { portrait = value; LayoutStage(true); } } }
         public bool ShowGuide { get => showGuide; set { if (showGuide != value) { showGuide = value; LayoutStage(false); } } }
         public bool ShowLabels { get => showLabels; set { if (showLabels != value) { showLabels = value; RefreshLabels(); } } }
-        public bool AutoSwitch { get => autoSwitch; set { autoSwitch = value; modeStartBeat = clock.Beat; } }
         public double Speed = 1;
-        public double Amp { get => amp; set { amp = value; choreo.Amp = value; } }
+        public double Amp { get => amp; set => amp = value; }
         /// <summary>图标总数。跳舞中改它：拖完松手后按新数量重新排一次。</summary>
         public int TargetCount { get => targetCount; set { if (targetCount != value) { targetCount = value; ScheduleReload(); } } }
-        /// <summary>名字里包含这段文字的图标当篮球；空 = 第一个图标。</summary>
-        public string BallName
-        {
-            get => ballName;
-            set
-            {
-                ballName = value ?? "";
-                UpdateBall();
-                // 选来当篮球的那个现在没在跳（留在原位的，或者还没借来的）：重新排一次，把它换上场
-                if (IsActive && ballName.Length > 0 && !BallIsDancing()) { reloadForced = true; ScheduleReload(); }
-            }
-        }
         public bool UseSystemAudio
         {
             get => useSystemAudio;
@@ -81,9 +64,9 @@ namespace DesktopDance
         public bool PlayNaiwaSound
         {
             get => playNaiwaSound;
-            set { if (playNaiwaSound != value) { playNaiwaSound = value; if (IsActive && mode == DanceMode.Naiwa) RestartAudio(); } }
+            set { if (playNaiwaSound != value) { playNaiwaSound = value; if (IsActive) RestartAudio(); } }
         }
-        bool UsesNaiwaSound => mode == DanceMode.Naiwa && playNaiwaSound && NaiwaSound.Available;
+        bool UsesNaiwaSound => playNaiwaSound && NaiwaSound.Available;
         readonly NaiwaSound laugh = new NaiwaSound();
         static readonly BeatAnalyzer.Features NoAudioFeatures = new BeatAnalyzer.Features();
         double motionStartBeat;
@@ -92,8 +75,7 @@ namespace DesktopDance
         // ---- 状态 ----
         public int Fps { get; private set; }
         public int DesktopCount { get; private set; }
-        public NameCatalog Catalog { get; private set; } = new NameCatalog();
-        public bool CatalogLoaded { get; private set; }
+        public int? ReadyDesktopCount { get; private set; }
         // 给用户看的提示都存成中英文两份（Msg），显示时才按当前语言取：跳舞中切换语言也会跟着换。
         static readonly Msg AudioBuiltIn = new Msg("内置节拍", "Built-in beat");
         static readonly Msg AudioConnecting = new Msg("正在连接系统声音…", "Connecting to system audio…");
@@ -111,14 +93,12 @@ namespace DesktopDance
         List<DancerItem> items = new List<DancerItem>();
         LoadResult? load;
         int dancerCount;                 // items 里前这么多个在跳舞；后面的桌面图标留在原位不动
-        int copyStart;                   // 奶蛙模式可复用的额外图形，排在所有真实图标与补位图标之后
+        int copyStart;                   // 奶蛙轮廓可复用的额外图形，排在所有真实图标与补位图标之后
         int naiwaDancerCount;
-        int VisibleDancerCount => mode == DanceMode.Naiwa ? naiwaDancerCount : dancerCount;
         int bystanders;                  // 留在原位不动的桌面图标有几个
         int loadedTarget;                // 现在场上这批图标是按哪个「数量」取的
-        bool reloadForced, reloading;
+        bool reloading;
         DispatcherTimer? reloadTimer;
-        readonly Choreographer choreo = new Choreographer();
         readonly BeatAnalyzer analyzer = new BeatAnalyzer();
         readonly BeatClock clock = new BeatClock();
         readonly SystemAudioCapture sysAudio;
@@ -129,8 +109,9 @@ namespace DesktopDance
 
         RectD visibleLocal;
         double stageW, stageH;
-        double lastTick, modeStartBeat;
-        double tempoRate = 1;            // 「打篮球」随音乐快慢的播放倍率（平滑后的）
+        double lastTick;
+        double iconSize;
+        RectD danceArea;
         Pose[] lastPoses = Array.Empty<Pose>();
         Pose[]? transFrom;
         double transStart, transDur = 0.6, transStagger;
@@ -158,8 +139,6 @@ namespace DesktopDance
         public int Bystanders => bystanders;
         /// <summary>节拍走到第几拍了（一直往上涨；涨得快慢就是舞步快慢）。</summary>
         public double BeatNow => clock.Beat;
-        /// <summary>现在场上当篮球的那个图标的名字。</summary>
-        public string BallInUse => choreo.BallIndex >= 0 && choreo.BallIndex < items.Count ? items[choreo.BallIndex].Name : "";
         /// <summary>最近一帧每个图标画在哪（只读着用，别改）。</summary>
         public Pose[] CurrentPoses => lastPoses;
         public int GuestCount => Math.Max(0, (load?.Items.Count ?? 0) - DesktopCount);
@@ -177,17 +156,16 @@ namespace DesktopDance
             SetState(DanceState.Preparing);
             int token = ++prepareToken;
             int target = targetCount;
-            string ball = ballName;
-            Log.Write("开始准备：目标 " + target + " 个图标，篮球「" + (ball.Length == 0 ? "第一个图标" : ball) + "」");
-            LoadAsync(target, ball, token, false);
+            Log.Write("开始准备：目标 " + target + " 个图标");
+            LoadAsync(target, token, false);
         }
 
-        void LoadAsync(int target, string ball, int token, bool reload)
+        void LoadAsync(int target, int token, bool reload)
         {
             StaWorker.Run(() =>
             {
                 LoadResult res;
-                try { res = DesktopLoader.Load(target, ball); }
+                try { res = DesktopLoader.Load(target); }
                 catch (Exception ex)
                 {
                     Log.Write("读取桌面出错：" + ex);
@@ -224,14 +202,6 @@ namespace DesktopDance
             DesktopCount = res.DesktopCount;
             // 「数量」是多少，就有多少个图标跳舞。桌面图标比它多时，排在前面的跳，其余的留在原位不动。
             dancerCount = Math.Min(items.Count, Math.Max(1, target));
-            // 当篮球的那个必须在跳舞的那一批里
-            int ballAt = ballName.Length > 0 ? items.FindIndex(it => DesktopLoader.Matches(it.Name, ballName)) : -1;
-            if (ballAt >= dancerCount)
-            {
-                DancerItem swap = items[ballAt];
-                items[ballAt] = items[dancerCount - 1];
-                items[dancerCount - 1] = swap;
-            }
             bystanders = 0;
             for (int i = dancerCount; i < items.Count; i++) if (!items[i].IsGuest) bystanders++;
             ScreenInfo sc = res.Screen;
@@ -315,24 +285,14 @@ namespace DesktopDance
                 wnd.ContentRendered += (s, e) => { if (staleStage == old) staleDeadline = Math.Min(staleDeadline, Clock.Now + 0.1); };
             }
             stage = wnd;
-            var homes = new Vec[items.Count];
-            for (int i = 0; i < items.Count; i++) homes[i] = items[i].Home;
-            choreo.Homes = homes;
-            choreo.Amp = amp;
-            choreo.IconSize = res.IconDip;
-            choreo.GridW = res.CellW;
-            choreo.GridH = res.CellH;
-            choreo.Clip = MotionClip.LoadDefault();
-            UpdateBall();
+            iconSize = res.IconDip;
             LayoutStage(false);
             if (!reload)
             {
                 clock.Reset();
                 analyzer.Reset();
-                tempoRate = 1;
             }
             Pose[] home = HomePoses(0);
-            choreo.SetMode(mode, clock.Beat, Dancing(home));
             motionStartBeat = clock.Beat;
             wnd.Host.Apply(home);
             lastPoses = home;
@@ -344,7 +304,6 @@ namespace DesktopDance
             BeginTransition(home, 1.1, 0.5);
             HotKeys.SetEscape(true);
 
-            modeStartBeat = clock.Beat;
             frames = 0;
             lastTick = Clock.Now;
             fpsStamp = lastTick;
@@ -354,9 +313,8 @@ namespace DesktopDance
             if (!reload) StartAudio();
             else if (UsesNaiwaSound) laugh.Play(0, Speed);
             if (NeedsReload) ScheduleReload();
-            Log.Write("打篮球动作：" + (choreo.Clip == null ? "手写动作（没有动作数据）" : "动作数据 " + choreo.Clip.Duration.ToString("0.0") + " 秒"));
-            string copies = VisibleDancerCount > dancerCount ? "（描边显示 " + VisibleDancerCount + " 个）" : "";
-            Log.Write((reload ? "重新排队：" : "开始：") + "跳舞 " + dancerCount + " 个" + copies + "，留在原位 " + bystanders + " 个；桌面图标 " + DesktopCount + " 个，补位 " + GuestCount + " 个，模式 " + DanceModes.LogName(mode) + "，" + curtainNote +
+            string copies = naiwaDancerCount > dancerCount ? "（描边显示 " + naiwaDancerCount + " 个）" : "";
+            Log.Write((reload ? "重新排队：" : "开始：") + "跳舞 " + dancerCount + " 个" + copies + "，留在原位 " + bystanders + " 个；桌面图标 " + DesktopCount + " 个，补位 " + GuestCount + " 个，奶蛙大笑，" + curtainNote +
                       "，图标位置" + (res.PositionsFromShell ? "来自资源管理器" : "未知（从默认网格出发）"));
         }
 
@@ -380,8 +338,8 @@ namespace DesktopDance
 
         // ================= 跳舞中改「数量」 =================
 
-        /// <summary>场上这批图标和现在的设置对不上了（数量改了，或者要换一个没在跳的图标当篮球）。</summary>
-        bool NeedsReload => reloadForced || loadedTarget != targetCount;
+        /// <summary>场上这批图标和现在的数量设置对不上了。</summary>
+        bool NeedsReload => loadedTarget != targetCount;
 
         /// <summary>
         /// 「数量」变了：跳舞中拖完松手后（0.35 秒没再动）按新数量重新排一次。
@@ -411,11 +369,10 @@ namespace DesktopDance
             int token = ++prepareToken;                  // 还没读完的上一次重排作废
             reloading = false;
             if (!NeedsReload) { Changed?.Invoke(); return; }
-            reloadForced = false;
             reloading = true;
             Changed?.Invoke();
             Log.Write("数量改为 " + target + "，重新排队");
-            LoadAsync(target, ballName, token, true);
+            LoadAsync(target, token, true);
         }
 
         void CloseStaleStage()
@@ -454,7 +411,6 @@ namespace DesktopDance
             if (ticking) { CompositionTarget.Rendering -= OnRendering; ticking = false; }
             StopAudio();
             reloadTimer?.Stop();
-            reloadForced = false;
             reloading = false;
             StageWindow? w = stage;
             stage = null;
@@ -475,7 +431,7 @@ namespace DesktopDance
             SetState(DanceState.Idle);
             Log.Write("已恢复桌面" + (problem != null ? "（" + problem.Value.Zh + "）" : ""));
             if (before != null && before.Count > 0) VerifyPositions(before);
-            RefreshCatalog();
+            RefreshDesktopCount();
         }
 
         /// <summary>
@@ -560,61 +516,30 @@ namespace DesktopDance
             Changed?.Invoke();
         }
 
-        void UpdateBall()
-        {
-            int idx = 0;
-            if (ballName.Length > 0)
-            {
-                int found = items.FindIndex(it => DesktopLoader.Matches(it.Name, ballName));
-                if (found >= 0 && found < dancerCount) idx = found;
-            }
-            choreo.BallIndex = idx;
-            RefreshLabels();
-        }
-
-        bool BallIsDancing()
-        {
-            int found = items.FindIndex(it => DesktopLoader.Matches(it.Name, ballName));
-            return found >= 0 && found < dancerCount;
-        }
-
         void RefreshLabels()
         {
-            stage?.Host.SetLabelsVisible(showLabels, mode == DanceMode.Figure ? choreo.BallIndex : -1);
+            stage?.Host.SetLabelsVisible(showLabels);
         }
 
-        /// <summary>后台刷新「可以当篮球的图标名字」。</summary>
-        public void RefreshCatalog()
+        /// <summary>后台读取桌面图标，供就绪状态显示数量。</summary>
+        public void RefreshDesktopCount()
         {
             StaWorker.Run(() =>
             {
-                NameCatalog cat = DesktopLoader.ListNames();
+                int count = DesktopLoader.CountIcons();
                 dispatcher.BeginInvoke(new Action(() =>
                 {
-                    Catalog = cat;
-                    CatalogLoaded = true;
-                    CatalogChanged?.Invoke();
+                    ReadyDesktopCount = count;
                     Changed?.Invoke();
                 }));
             });
         }
 
-        /// <summary>只给自检用：直接告诉它桌面上有哪些图标（平时是 RefreshCatalog 在后台读出来的），好让控制窗口显示成「就绪」的样子。</summary>
-        public void SelfTestSetCatalog(NameCatalog cat)
+        /// <summary>只给自检用：直接告诉它桌面上有哪些图标（平时是 RefreshDesktopCount 在后台读出来的），好让控制窗口显示成「就绪」的样子。</summary>
+        public void SelfTestSetDesktopCount(int count)
         {
-            Catalog = cat;
-            CatalogLoaded = true;
-            CatalogChanged?.Invoke();
+            ReadyDesktopCount = count;
             Changed?.Invoke();
-        }
-
-        /// <summary>可以当篮球的图标名字（给控制窗口的下拉菜单用）。</summary>
-        public List<string> CandidateNames()
-        {
-            var all = new List<string>(Catalog.Desktop);
-            int room = Math.Max(0, TargetCount - Catalog.Desktop.Count);
-            for (int i = 0; i < Catalog.Guests.Count && i < room; i++) all.Add(Catalog.Guests[i]);
-            return all;
         }
 
         // ================= 布局与过渡 =================
@@ -625,15 +550,6 @@ namespace DesktopDance
             for (int i = 0; i < items.Count; i++)
                 p[i] = new Pose(items[i].Home, 0, 1, 1, items[i].IsGuest ? guestAlpha : 1, i);
             return p;
-        }
-
-        /// <summary>只取跳舞的那一批（items 里排在前面的 dancerCount 个）。</summary>
-        Pose[] Dancing(Pose[] all)
-        {
-            if (all.Length <= dancerCount) return all;
-            var d = new Pose[dancerCount];
-            Array.Copy(all, d, dancerCount);
-            return d;
         }
 
         /// <summary>跳舞的那一批后面接上不跳的：桌面图标留在原位不动；没上场的借用图标不显示。</summary>
@@ -657,18 +573,6 @@ namespace DesktopDance
             transStagger = stagger;
         }
 
-        void ModeChanged(DanceMode previous)
-        {
-            if (!IsActive) return;
-            choreo.SetMode(mode, clock.Beat, Dancing(lastPoses));
-            motionStartBeat = clock.Beat;
-            modeStartBeat = clock.Beat;
-            if (playNaiwaSound && (previous == DanceMode.Naiwa || mode == DanceMode.Naiwa)) RestartAudio();
-            BeginTransition(lastPoses, 0.7, 0.25);
-            RefreshLabels();
-            Changed?.Invoke();
-        }
-
         /// <summary>算出舞台范围：全屏 = 任务栏以外的工作区；竖屏 = 其中居中的 9:16。</summary>
         void LayoutStage(bool animated)
         {
@@ -686,8 +590,7 @@ namespace DesktopDance
             RectD dance = area.Inset(portrait ? 30 : 56, 0);
             dance.Y += 40;
             dance.H -= 40 + 30;
-            choreo.Stage = dance;
-            choreo.GrooveUsesHomes = !portrait;
+            danceArea = dance;
             wnd.Host.SetGuide(showGuide && portrait ? guideRect : null);
             if (animated && State == DanceState.Running) BeginTransition(lastPoses, 0.6, 0.2);
         }
@@ -734,19 +637,8 @@ namespace DesktopDance
                     if (Math.Floor(phase / beatsPerLoop) != Math.Floor((phase - dBeat) / beatsPerLoop))
                         laugh.Seek(phase / 2);
                 }
-                // 「打篮球」跟音乐的方式：歌快动作就快、歌慢动作就慢（100 拍 = 原速，范围 0.75–1.4 倍）。
-                // 速度是慢慢滑过去的（约 2 秒），不在鼓点上做任何瞬间变化，所以不会抖。
-                // 没在听音乐、没听到声音或还没跟上节拍时回到原速。
-                bool following = useSystemAudio && sysAudio.Running && sysAudio.Hearing && clock.Locked;
-                double tempoTarget = following ? Math.Min(Math.Max(clock.Bpm / 100, 0.75), 1.4) : 1;
-                tempoRate += (tempoTarget - tempoRate) * Math.Min(1, dt / 2.0);
-                choreo.ClipRate = Speed * tempoRate;
-                if (autoSwitch && clock.Beat - modeStartBeat >= DanceModes.AutoBeats(mode))
-                {
-                    DanceMode[] all = DanceModes.All;
-                    Mode = all[(Array.IndexOf(all, mode) + 1) % all.Length];
-                }
-                poses = WithBystanders(choreo.Poses(VisibleDancerCount, new Tempo { Beat = clock.Beat, DBeat = dBeat, Dt = dt, Energy = clock.Energy, Pulse = clock.Pulse }));
+                poses = WithBystanders(NaiwaOutline.Clip.Poses(
+                    naiwaDancerCount, clock.Beat - motionStartBeat, danceArea, iconSize, amp));
             }
 
             Pose[]? startPoses = transFrom;
@@ -794,14 +686,13 @@ namespace DesktopDance
                 switch (State)
                 {
                     case DanceState.Idle:
-                        if (!CatalogLoaded) parts.Add(L.T("就绪 · 正在数桌面图标…", "Ready · counting desktop icons…"));
-                        else
+                        if (ReadyDesktopCount is int n)
                         {
-                            int n = Catalog.Desktop.Count;
                             parts.Add(L.T("就绪 · 桌面上有 " + n + " 个图标", "Ready · " + n + " icons on the desktop"));
                             if (n < TargetCount) parts.Add(L.T("不足 " + TargetCount + " 个，开始时借已安装应用的图标补位（只显示，不建文件）",
                                                                "Fewer than " + TargetCount + ": icons of installed apps will fill in (display only, no files are created)"));
                         }
+                        else parts.Add(L.T("就绪 · 正在数桌面图标…", "Ready · counting desktop icons…"));
                         break;
                     case DanceState.Preparing:
                         parts.Add(L.T("准备中…（读图标和壁纸，通常 1～3 秒）", "Preparing… (reading icons and wallpaper, usually 1–3 seconds)"));
@@ -812,14 +703,12 @@ namespace DesktopDance
                         parts.Add(bystanders > 0
                             ? L.T(dancerCount + " 个图标在跳，其余 " + bystanders + " 个留在原位", dancerCount + " icons dancing, the other " + bystanders + " stay in place")
                             : L.T("桌面图标 " + DesktopCount + " + 补位 " + GuestCount, "Desktop icons " + DesktopCount + " + borrowed " + GuestCount));
-                        if (VisibleDancerCount > dancerCount)
-                            parts.Add(L.T("图标复用 · 描边显示 " + VisibleDancerCount + " 个", "Reusing icons · outline displays " + VisibleDancerCount));
+                        if (naiwaDancerCount > dancerCount)
+                            parts.Add(L.T("图标复用 · 描边显示 " + naiwaDancerCount + " 个", "Reusing icons · outline displays " + naiwaDancerCount));
                         if (reloading) parts.Add(L.T("正在按新的数量重新排队…", "Rearranging for the new number…"));
                         string audioStatus = UsesNaiwaSound && laugh.Failed
                             ? L.T("笑声播放失败（详见日志）", "Could not play the laugh (see the log)") : audioNote.Text;
                         parts.Add(audioStatus + " · " + (UsesNaiwaSound ? 120 : Bpm) + " BPM · " + Fps + " fps");
-                        if (mode == DanceMode.Figure && Math.Abs(tempoRate - 1) > 0.02)
-                            parts.Add(L.T("跟着音乐：动作速度 " + tempoRate.ToString("0.00") + " 倍", "Following the music: speed ×" + tempoRate.ToString("0.00")));
                         if (!UsesNaiwaSound && useSystemAudio && sysAudio.Running && !sysAudio.Hearing)
                             parts.Add(L.T("现在没听到声音，先按内置节拍跳。电脑一放歌就会自动跟上",
                                           "No sound right now, so it is dancing to the built-in beat. It will follow as soon as music plays"));

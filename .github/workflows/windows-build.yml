@@ -1,21 +1,9 @@
-# 在 GitHub 的 Windows 机器上生成 Windows 版 exe。不需要自己有 Windows 构建环境，也不需要任何额外的密钥。
-#
-# - 每次推送到 main（改了 windows/ 或动作数据时）、或在 Actions 页面手动点 Run workflow：
-#   生成 exe，跑一遍自检，再在这台机器的桌面上真的跑一轮（开始跳、恢复、强制结束），
-#   结果放在这次运行页面底部的 Artifacts 里（DesktopDance-win、selftest、livetest）。
-#   都通过后，还会把 exe 换到 win-v1.0 这个 Release 上——README 里的下载按钮指的就是它，
-#   所以按钮给出的永远是 main 上最新的一版。
-# - 推送 v 开头的标签（例如 v0.1.0）：同上，并且把 exe 以 DesktopDance-win.exe 这个名字挂到同名 Release 上。
-#   下载地址是 https://github.com/<账号>/<仓库>/releases/download/<标签>/DesktopDance-win.exe
-#   （只有当那个 Release 不是「预发布」时，.../releases/latest/download/DesktopDance-win.exe 才会指向它。）
-#
-# 工作流和各步骤的名字用英文（Actions 页面谁都看得到）；注释是中文。
+# Windows build and desktop checks for the Laughing Frog edition.
 name: Windows build
 
 on:
   push:
     branches: [main]
-    tags: ['v*']
     paths:
       - 'windows/**'
       - 'motion/**'
@@ -28,7 +16,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # 用来往 Release 上传 exe：main 每次构建通过后更新 win-v1.0 里的那个；打 v 标签时创建同名 Release 并上传
+  contents: read
 
 concurrency:
   group: windows-build-${{ github.ref }}
@@ -55,35 +43,36 @@ jobs:
           -p:IncludeNativeLibrariesForSelfExtract=true
           -p:EnableCompressionInSingleFile=true
           -p:DebugType=none
+          -p:IncludeNaiwaSound=false
           -o publish
 
       # 改名并算校验值
       - name: Rename and compute SHA256
         shell: pwsh
         run: |
-          Copy-Item publish/DesktopDance.exe DesktopDance-win.exe
-          $f = Get-Item DesktopDance-win.exe
+          Copy-Item publish/DesktopDance.exe DesktopDance-Naiwa-win.exe
+          $f = Get-Item DesktopDance-Naiwa-win.exe
           "大小：{0:N1} MB" -f ($f.Length / 1MB)
-          $hash = (Get-FileHash DesktopDance-win.exe -Algorithm SHA256).Hash
+          $hash = (Get-FileHash DesktopDance-Naiwa-win.exe -Algorithm SHA256).Hash
           "SHA256：$hash"
           "### Windows build`n`n- Size: {0:N1} MB`n- SHA256: ``{1}``" -f ($f.Length / 1MB), $hash >> $env:GITHUB_STEP_SUMMARY
 
       - name: Upload exe artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DesktopDance-win
-          path: DesktopDance-win.exe
+          name: DesktopDance-Naiwa-win
+          path: DesktopDance-Naiwa-win.exe
           if-no-files-found: error
           retention-days: 7   # 测试用的 exe 留一周就够
 
-      # 自检：纯计算部分（动作数据、四种队形、节拍检测）必须通过；
+      # 自检：纯计算部分（奶蛙动作、内置笑声、节拍检测）必须通过；
       # 读桌面 / 取图标 / 铺壁纸 / 离屏画图只做记录。窗口、热键在后面的「实跑测试」里测；声音测不了。
       - name: Self-test (logic checks and off-screen renders)
         id: selftest
         shell: pwsh
         timeout-minutes: 6
         run: |
-          $p = Start-Process -FilePath .\DesktopDance-win.exe -ArgumentList '--selftest', 'selftest-out' -Wait -PassThru
+          $p = Start-Process -FilePath .\DesktopDance-Naiwa-win.exe -ArgumentList '--selftest', 'selftest-out' -Wait -PassThru
           if (Test-Path selftest-out/selftest.txt) {
             Get-Content selftest-out/selftest.txt -Encoding UTF8
             "### Self-test`n`n``````" >> $env:GITHUB_STEP_SUMMARY
@@ -105,7 +94,7 @@ jobs:
           retention-days: 7
 
       # 实跑测试：在这台机器的桌面上真的把程序开起来，由脚本代替人去点（见 windows/src/LiveTest.cs）。
-      # 像人一样逐行操作控制窗口：开始、模式、自动切换、篮球、跟音乐、速度、幅度、数量、语言、暂停 / 继续、
+      # 像人一样逐行操作控制窗口：开始、笑声、跟音乐、速度、幅度、数量、语言、暂停 / 继续、
       # 图标名称、录屏隐藏——每一行都核对「后台真的照办了」和「窗口上显示对了」；再用 Esc / 「恢复桌面」/ 点桌面 各恢复一次。
       # 「算失败」的：每一行的衔接，以及安全相关的几条（能开始、能恢复、恢复后舞台窗口没了、每个桌面图标的位置和开始前一样）。
       # 只做记录的：舞台是不是正好垫在桌面图标上面、模拟的按键和鼠标有没有生效、恢复前后的画面比对。
@@ -125,7 +114,7 @@ jobs:
           $desk = [Environment]::GetFolderPath('Desktop')
           1..20 | ForEach-Object { Set-Content -Path (Join-Path $desk ("test-icon-{0:D2}.txt" -f $_)) -Value "test" }
           Start-Sleep -Seconds 4
-          $p = Start-Process -FilePath .\DesktopDance-win.exe -ArgumentList '--livetest', 'livetest-out' -PassThru
+          $p = Start-Process -FilePath .\DesktopDance-Naiwa-win.exe -ArgumentList '--livetest', 'livetest-out' -PassThru
           $null = $p.Handle
           if ($p.WaitForExit(300000)) { $code = $p.ExitCode } else { "300 秒没跑完，结束它"; Stop-Process -Id $p.Id -Force; $code = 2 }
           if (Test-Path livetest-out/livetest.txt) {
@@ -148,7 +137,7 @@ jobs:
           # 这一轮把刚才最小化的窗口放回来：顺便核对有别的窗口开着时，舞台待在它们下面、不盖住它们。
           try { (New-Object -ComObject Shell.Application).UndoMinimizeAll(); Start-Sleep -Seconds 2 } catch { "UndoMinimizeAll failed: $_" }
           Remove-Item livetest-out/hold-ready.txt -ErrorAction SilentlyContinue
-          $p = Start-Process -FilePath .\DesktopDance-win.exe -ArgumentList '--livetest-hold', 'livetest-out' -PassThru
+          $p = Start-Process -FilePath .\DesktopDance-Naiwa-win.exe -ArgumentList '--livetest-hold', 'livetest-out' -PassThru
           $null = $p.Handle
           $deadline = (Get-Date).AddSeconds(100)
           while (-not (Test-Path livetest-out/hold-ready.txt) -and -not $p.HasExited -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
@@ -161,7 +150,7 @@ jobs:
           Stop-Process -Id $p.Id -Force
           $null = $p.WaitForExit(15000)
           "已在跳舞中强制结束进程 $($p.Id)"
-          $q = Start-Process -FilePath .\DesktopDance-win.exe -ArgumentList '--livetest-after', 'livetest-out' -Wait -PassThru
+          $q = Start-Process -FilePath .\DesktopDance-Naiwa-win.exe -ArgumentList '--livetest-after', 'livetest-out' -Wait -PassThru
           if (Test-Path livetest-out/livetest-kill.txt) {
             Get-Content livetest-out/livetest-kill.txt -Encoding UTF8
             "### Check after killing the process mid-dance`n`n``````" >> $env:GITHUB_STEP_SUMMARY
@@ -181,37 +170,3 @@ jobs:
           path: livetest-out
           if-no-files-found: warn
           retention-days: 7
-
-      # README 的「下载 Windows 版」按钮指向 win-v1.0 这个 Release。main 上每次构建，自检和实跑测试都通过后，
-      # 用新的 exe 换掉里面那个旧的。不想自动更新时，删掉这一步即可。
-      # 这一步只往已有的 Release 里上传；Release 还没建（或被删了）就跳过，不让构建变红。
-      - name: Update the download (release win-v1.0)
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view win-v1.0 --repo "${{ github.repository }}" *> $null
-          if ($LASTEXITCODE -ne 0) {
-            "Release win-v1.0 does not exist yet; skipping the upload."
-            exit 0
-          }
-          gh release upload win-v1.0 DesktopDance-win.exe --repo "${{ github.repository }}" --clobber
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          "Uploaded DesktopDance-win.exe to release win-v1.0."
-
-      # 挂到 Release（只在推送 v 标签时）
-      - name: Attach exe to the tagged release (v* tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = "${{ github.ref_name }}"
-          gh release view $tag --repo "${{ github.repository }}" *> $null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --repo "${{ github.repository }}" --title "$tag" --generate-notes
-            if ($LASTEXITCODE -ne 0) { exit 1 }
-          }
-          gh release upload $tag DesktopDance-win.exe --repo "${{ github.repository }}" --clobber
-          if ($LASTEXITCODE -ne 0) { exit 1 }

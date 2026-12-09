@@ -1,8 +1,11 @@
 # Third-party notices
 
 DesktopDance itself is licensed under the PolyForm Noncommercial License 1.0.0 (see [LICENSE](LICENSE)).
-The Windows build bundles the following third-party component, which remains under its own license.
-The Mac build uses only Apple system frameworks.
+The Windows build bundles the following third-party assets under their respective licenses.
+
+## Laughing Frog soundtrack
+
+The included laugh is adapted from [Male Laughter.wav by Eneasz](https://freesound.org/people/Eneasz/sounds/119459/), available under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). It was edited to loop with the 4.30-second choreography.
 
 ## NAudio
 

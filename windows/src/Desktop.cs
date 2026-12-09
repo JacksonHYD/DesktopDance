@@ -74,12 +74,6 @@ namespace DesktopDance
         public List<string> Diag = new List<string>();
     }
 
-    public sealed class NameCatalog
-    {
-        public List<string> Desktop = new List<string>();
-        public List<string> Guests = new List<string>();
-    }
-
     /// <summary>
     /// 读桌面：图标的名字、图片、真实位置。全部是只读操作。
     /// 位置和名字问的是资源管理器里「桌面」这个视图本身（IFolderView），所以个人桌面、公共桌面、
@@ -123,7 +117,7 @@ namespace DesktopDance
 
         // ---------- 对外 ----------
 
-        public static LoadResult Load(int target, string ballName)
+        public static LoadResult Load(int target)
         {
             var r = new LoadResult();
             r.Screen = ScreenInfo.Read();
@@ -203,9 +197,7 @@ namespace DesktopDance
 
             // 补位：桌面图标不够 target 个时，借已安装应用的图标（只显示，不建任何文件）
             int need = Math.Max(0, target - r.DesktopCount);
-            string ballKey = (ballName ?? "").Trim();
-            bool hasBall = ballKey.Length == 0 || r.Items.Exists(it => Matches(it.Name, ballKey));
-            if (need > 0 || !hasBall)
+            if (need > 0)
             {
                 List<GuestEntry> guests = ListGuests(r.Diag);
                 try
@@ -220,14 +212,6 @@ namespace DesktopDance
                         r.Items.Add(item);
                         names.Add(item.Name);
                         added++;
-                    }
-                    // 选来当篮球的那个不在这批图标里时，把它单独补进来
-                    if (ballKey.Length > 0 && !r.Items.Exists(it => Matches(it.Name, ballKey)))
-                    {
-                        GuestEntry? g = guests.Find(x => Matches(x.Name, ballKey));
-                        DancerItem? item = g != null ? MakeGuest(g, bmpPx) : null;
-                        if (item != null) r.Items.Add(item);
-                        else r.Diag.Add("没找到名字里带「" + ballKey + "」的图标，篮球改用第一个图标");
                     }
                     r.Diag.Add("可借用的应用图标 " + guests.Count + " 个，用了 " + (r.Items.Count - r.DesktopCount) + " 个");
                 }
@@ -255,17 +239,17 @@ namespace DesktopDance
             return r;
         }
 
-        /// <summary>只要名字（给「篮球」下拉菜单用）。</summary>
-        public static NameCatalog ListNames()
+        /// <summary>统计桌面图标。</summary>
+        public static int CountIcons()
         {
-            var cat = new NameCatalog();
+            int count = 0;
             var diag = new List<string>();
             DesktopView? view = ReadDesktopView(diag);
             try
             {
                 if (view != null && view.IconsVisible)
                 {
-                    foreach (var vi in view.Items) if (vi.Name.Length > 0) cat.Desktop.Add(vi.Name);
+                    foreach (var vi in view.Items) if (vi.Name.Length > 0) count++;
                 }
                 else if (view == null)
                 {
@@ -273,22 +257,14 @@ namespace DesktopDance
                     {
                         IShellItem? si = ItemFromPath(path);
                         if (si == null) continue;
-                        try { string n = DisplayName(si); if (n.Length > 0) cat.Desktop.Add(n); }
+                        try { if (DisplayName(si).Length > 0) count++; }
                         finally { Release(si); }
                     }
                 }
             }
             finally { view?.FreePidls(); }
-            List<GuestEntry> guests = ListGuests(diag);
-            var seen = new HashSet<string>(cat.Desktop, StringComparer.CurrentCultureIgnoreCase);
-            foreach (var g in guests)
-            {
-                if (seen.Add(g.Name)) cat.Guests.Add(g.Name);
-                Release(g.Item);
-                g.Item = null;
-            }
             foreach (string d in diag) Log.Write("  " + d);
-            return cat;
+            return count;
         }
 
         /// <summary>只读：现在每个桌面图标在哪。问不到返回 null。</summary>
@@ -305,9 +281,6 @@ namespace DesktopDance
             }
             finally { view.FreePidls(); }
         }
-
-        public static bool Matches(string name, string key) =>
-            key.Length > 0 && name.IndexOf(key, StringComparison.CurrentCultureIgnoreCase) >= 0;
 
         // ---------- 桌面视图 ----------
 

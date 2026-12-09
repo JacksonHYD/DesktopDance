@@ -17,9 +17,6 @@ namespace DesktopDance
         readonly Button startBtn = new Button();
         readonly Button pauseBtn = new Button();
         readonly Button restoreBtn = new Button();
-        readonly ComboBox modeBox = new ComboBox();
-        readonly CheckBox autoChk = new CheckBox();
-        readonly ComboBox ballBox = new ComboBox();
         readonly CheckBox sysChk = new CheckBox();
         readonly Slider speedSlider = new Slider { Minimum = 0.5, Maximum = 2, Value = 1 };
         readonly Slider ampSlider = new Slider { Minimum = 0.3, Maximum = 2, Value = 1 };
@@ -34,8 +31,8 @@ namespace DesktopDance
         // 两个长句子的勾选项：字放在会自动换行的文本块里，英文比窗口宽时折成两行而不是被截掉
         readonly TextBlock sysText = new TextBlock { TextWrapping = TextWrapping.Wrap };
         readonly TextBlock hideText = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        // 每一行左边的小标题（模式 / 舞台 / …）
-        readonly TextBlock capMode = Caption(), capBall = Caption(), capSpeed = Caption(),
+        // 每一行左边的小标题（速度、幅度、数量、语言）
+        readonly TextBlock capSpeed = Caption(),
                            capAmp = Caption(), capCount = Caption(), capLang = Caption();
         bool updating;
         bool hideUnsupported;
@@ -44,7 +41,6 @@ namespace DesktopDance
         {
             c = controller;
             this.settings = settings;
-            Title = "DesktopDance";
             Width = 340;
             SizeToContent = SizeToContent.Height;
             ResizeMode = ResizeMode.CanMinimize;
@@ -63,8 +59,6 @@ namespace DesktopDance
                 Application.Current?.Shutdown();
             };
             c.Changed += Refresh;
-            c.CatalogChanged += ReloadBallMenu;
-            ReloadBallMenu();
             Refresh();
         }
 
@@ -107,31 +101,6 @@ namespace DesktopDance
             pauseBtn.Click += (s, e) => c.TogglePause();
             restoreBtn.Click += (s, e) => c.Stop(true);
 
-            modeBox.Width = 110;
-            modeBox.Margin = new Thickness(0, 0, 10, 0);
-            modeBox.SelectionChanged += (s, e) =>
-            {
-                if (updating) return;
-                int i = modeBox.SelectedIndex;
-                if (i >= 0 && i < DanceModes.All.Length) c.Mode = DanceModes.All[i];
-                Refresh();
-            };
-            autoChk.VerticalAlignment = VerticalAlignment.Center;
-            autoChk.Click += (s, e) => { c.AutoSwitch = autoChk.IsChecked == true; Refresh(); };
-
-            // 以前这里有一行「舞台」（全屏 / 9:16 竖屏 + 取景框），已经拿掉：固定用全屏。
-            // 竖屏排版的代码还在 DanceController.Portrait / Choreographer 里，只是界面上不再露出。
-
-            ballBox.Width = 250;
-            ballBox.SelectionChanged += (s, e) =>
-            {
-                if (updating) return;
-                int i = ballBox.SelectedIndex;
-                c.BallName = i <= 0 ? "" : (ballBox.SelectedItem as string ?? "");
-                this.settings.BallName = c.BallName;
-                this.settings.Save();
-            };
-
             sysChk.Content = sysText;
             sysChk.Margin = new Thickness(0, 0, 0, 9);
             sysChk.Click += (s, e) =>
@@ -155,7 +124,7 @@ namespace DesktopDance
             {
                 if (updating) return;
                 int n = (int)Math.Round(countSlider.Value);
-                if (n != c.TargetCount) { c.TargetCount = n; ReloadBallMenu(); }
+                c.TargetCount = n;
                 countLabel.Text = n.ToString();
                 Refresh();
             };
@@ -186,8 +155,6 @@ namespace DesktopDance
 
             var stack = new StackPanel { Margin = new Thickness(16, 14, 16, 14) };
             stack.Children.Add(Row(startBtn, pauseBtn, restoreBtn));
-            stack.Children.Add(Row(capMode, modeBox, autoChk));
-            stack.Children.Add(Row(capBall, ballBox));
             stack.Children.Add(sysChk);
             stack.Children.Add(laughChk);
             stack.Children.Add(SliderRow(capSpeed, speedSlider));
@@ -201,9 +168,8 @@ namespace DesktopDance
         }
 
         /// <summary>
-        /// 按当前语言把所有固定的字填一遍（按钮、小标题、勾选项、模式名、鼠标悬停提示）。
+        /// 按当前语言把所有固定的字填一遍（按钮、小标题、勾选项、鼠标悬停提示）。
         /// 只换字和几个宽度，不碰任何设置，也不触发任何动作——跳舞中切换不会打断跳舞。
-        /// 英文和 Mac 版用同一套措辞。
         /// </summary>
         void ApplyLanguage()
         {
@@ -213,35 +179,27 @@ namespace DesktopDance
                 bool zh = L.Current == Lang.Zh;
                 // 英文的小标题更长（Language），窗口和小标题都放宽一点
                 Width = zh ? 340 : 360;
-                foreach (TextBlock cap in new[] { capMode, capBall, capSpeed, capAmp, capCount, capLang }) cap.Width = zh ? 38 : 62;
-                ballBox.Width = zh ? 250 : 236;
+                foreach (TextBlock cap in new[] { capSpeed, capAmp, capCount, capLang }) cap.Width = zh ? 38 : 62;
 
+                Title = L.T("DesktopDance · 奶蛙大笑", "DesktopDance · Laughing Frog");
                 pauseBtn.Content = L.T("暂停", "Pause");
                 restoreBtn.Content = L.T("恢复桌面", "Restore");
-                autoChk.Content = L.T("自动切换", "Auto switch");
                 labelChk.Content = L.T("图标名称", "Names");
                 sysText.Text = L.T("跟着电脑正在播放的音乐跳", "Follow the music playing on this PC");
                 laughChk.Content = L.T("播放奶蛙笑声", "Play Laughing Frog audio");
                 hideText.Text = L.T("截屏 / 录屏时隐藏本窗口", "Hide this window from screenshots / recordings");
                 hint.Text = L.T("Esc：立刻恢复桌面", "Press Esc to restore instantly");
 
-                capMode.Text = L.T("模式", "Mode");
-                capBall.Text = L.T("篮球", "Ball");
                 capSpeed.Text = L.T("速度", "Speed");
                 capAmp.Text = L.T("幅度", "Size");
                 capCount.Text = L.T("数量", "Number");
                 capLang.Text = L.T("语言", "Language");
 
-                ballBox.ToolTip = L.T("「打篮球」模式里用哪个图标当篮球", "Which icon plays the ball in Basketball mode");
                 sysChk.ToolTip = L.T("勾上：听电脑正在播的声音（网易云、抖音、浏览器都行）打拍子，不用麦克风。不勾或没声音：用内置 120 拍",
                                      "Ticked: follows the beat of whatever this PC is playing (music app, video, browser); no microphone is used. Unticked or silent: uses a built-in 120 BPM beat");
                 hideChk.ToolTip = L.T("勾上后，本窗口不会出现在截图和录屏里（跳舞的图标不受影响）",
                                       "When ticked, this window is left out of screenshots and recordings (the dancing icons are not affected)");
 
-                // 模式名换一遍。updating 开着，所以这里的清空 / 重选不会被当成「用户换了模式」
-                modeBox.Items.Clear();
-                foreach (DanceMode m in DanceModes.All) modeBox.Items.Add(DanceModes.Title(m));
-                modeBox.SelectedIndex = Array.IndexOf(DanceModes.All, c.Mode);
                 langBox.SelectedIndex = zh ? 0 : 1;
             }
             finally { updating = false; }
@@ -256,7 +214,6 @@ namespace DesktopDance
             settings.Save();
             Log.Write("界面语言改为：" + (lang == Lang.Zh ? "中文" : "English"));
             ApplyLanguage();
-            ReloadBallMenu();
             Refresh();
             // 换了语言窗口可能变高一点：要是底边掉到任务栏下面去了，往上挪回来（没掉下去就不动它）
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(KeepOnScreen));
@@ -269,8 +226,8 @@ namespace DesktopDance
         public sealed class TestHandles
         {
             public Button Start = null!, Pause = null!, Restore = null!;
-            public ComboBox Mode = null!, Ball = null!, Language = null!;
-            public CheckBox Auto = null!, FollowMusic = null!, Names = null!, Hide = null!;
+            public ComboBox Language = null!;
+            public CheckBox Laugh = null!, FollowMusic = null!, Names = null!, Hide = null!;
             public Slider Speed = null!, Amp = null!, Count = null!;
             public TextBlock CountLabel = null!, Status = null!;
             public Settings Settings = null!;
@@ -279,8 +236,8 @@ namespace DesktopDance
         public TestHandles SelfTestHandles() => new TestHandles
         {
             Start = startBtn, Pause = pauseBtn, Restore = restoreBtn,
-            Mode = modeBox, Ball = ballBox, Language = langBox,
-            Auto = autoChk, FollowMusic = sysChk, Names = labelChk, Hide = hideChk,
+            Language = langBox,
+            Laugh = laughChk, FollowMusic = sysChk, Names = labelChk, Hide = hideChk,
             Speed = speedSlider, Amp = ampSlider, Count = countSlider,
             CountLabel = countLabel, Status = status,
             Settings = settings,
@@ -316,12 +273,10 @@ namespace DesktopDance
                 startBtn.IsEnabled = st == DanceState.Idle || st == DanceState.Paused;
                 pauseBtn.IsEnabled = st == DanceState.Running;
                 restoreBtn.IsEnabled = st != DanceState.Idle;
-                modeBox.SelectedIndex = Array.IndexOf(DanceModes.All, c.Mode);
-                autoChk.IsChecked = c.AutoSwitch;
                 labelChk.IsChecked = c.ShowLabels;
                 sysChk.IsChecked = c.UseSystemAudio;
                 laughChk.IsChecked = c.PlayNaiwaSound;
-                bool canPlayLaugh = c.Mode == DanceMode.Naiwa && NaiwaSound.Available;
+                bool canPlayLaugh = NaiwaSound.Available;
                 laughChk.Visibility = canPlayLaugh ? Visibility.Visible : Visibility.Collapsed;
                 sysChk.IsEnabled = !canPlayLaugh || !c.PlayNaiwaSound;
                 countLabel.Text = c.TargetCount.ToString();
@@ -330,33 +285,6 @@ namespace DesktopDance
                     text += "\n" + L.T("这台电脑的系统不支持「录屏时隐藏本窗口」（需要 Windows 10 2004 或更新）",
                                        "This version of Windows cannot hide this window from recordings (needs Windows 10 version 2004 or newer)");
                 status.Text = text;
-            }
-            finally { updating = false; }
-        }
-
-        void ReloadBallMenu()
-        {
-            updating = true;
-            try
-            {
-                ballBox.Items.Clear();
-                ballBox.Items.Add(L.T("自动（第一个图标）", "Auto (first icon)"));
-                List<string> names = c.CandidateNames();
-                foreach (string n in names) ballBox.Items.Add(n);
-                int sel = 0;
-                string key = c.BallName;
-                if (key.Length > 0)
-                {
-                    int i = names.FindIndex(n => DesktopLoader.Matches(n, key));
-                    if (i >= 0) sel = i + 1;
-                    else
-                    {
-                        // 上次选的那个现在不在列表里（比如数量调小了）：保留这个选择，开始时会单独把它补进来
-                        ballBox.Items.Add(key);
-                        sel = ballBox.Items.Count - 1;
-                    }
-                }
-                ballBox.SelectedIndex = sel;
             }
             finally { updating = false; }
         }
@@ -385,7 +313,6 @@ namespace DesktopDance
         {
             L.Current = lang;
             ApplyLanguage();
-            ReloadBallMenu();
             Refresh();
             var root = (StackPanel)Content;
             double w = Width - 16;                                   // 窗口宽度减去左右边框，大约就是里面能用的宽度

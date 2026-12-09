@@ -143,7 +143,6 @@ namespace DesktopDance
 
         public static string LogFile => Path.Combine(Dir, "desktop-dance.log");
         public static string SettingsFile => Path.Combine(Dir, "settings.json");
-        public static string MotionOverride => Path.Combine(Dir, "basketball-motion.json");
     }
 
     public static class Log
@@ -177,7 +176,6 @@ namespace DesktopDance
     /// <summary>记住上次的几个选项。</summary>
     public sealed class Settings
     {
-        public string BallName = "";              // 空 = 第一个图标
         public bool FollowSystemAudio = true;
         public bool PlayNaiwaSound = true;
         public bool HidePanelFromCapture = false;
@@ -193,7 +191,6 @@ namespace DesktopDance
                 using var doc = JsonDocument.Parse(File.ReadAllText(AppPaths.SettingsFile));
                 var r = doc.RootElement;
                 if (r.ValueKind != JsonValueKind.Object) return s;
-                if (r.TryGetProperty("ballName", out var b) && b.ValueKind == JsonValueKind.String) s.BallName = b.GetString() ?? "";
                 if (r.TryGetProperty("followSystemAudio", out var f) && (f.ValueKind == JsonValueKind.True || f.ValueKind == JsonValueKind.False)) s.FollowSystemAudio = f.GetBoolean();
                 if (r.TryGetProperty("playNaiwaSound", out var n) && (n.ValueKind == JsonValueKind.True || n.ValueKind == JsonValueKind.False)) s.PlayNaiwaSound = n.GetBoolean();
                 if (r.TryGetProperty("hidePanelFromCapture", out var h) && (h.ValueKind == JsonValueKind.True || h.ValueKind == JsonValueKind.False)) s.HidePanelFromCapture = h.GetBoolean();
@@ -212,7 +209,6 @@ namespace DesktopDance
                 using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
                 {
                     w.WriteStartObject();
-                    w.WriteString("ballName", BallName);
                     w.WriteBoolean("followSystemAudio", FollowSystemAudio);
                     w.WriteBoolean("playNaiwaSound", PlayNaiwaSound);
                     w.WriteBoolean("hidePanelFromCapture", HidePanelFromCapture);

@@ -15,8 +15,8 @@ namespace DesktopDance
         public static int Main(string[] args)
         {
             // 自检（GitHub 上自动构建时会跑一遍）：DesktopDance.exe --selftest <输出文件夹>
-            if (args.Length >= 1 && args[0] == "--selftest")
-                return SelfTest.Run(args.Length >= 2 ? args[1] : "selftest-out");
+            if (args.Length >= 1 && args[0] is "--selftest" or "--logic-selftest")
+                return SelfTest.Run(args.Length >= 2 ? args[1] : "selftest-out", args[0] == "--logic-selftest");
 
             // 实跑测试（见 LiveTest.cs）：--livetest / --livetest-hold 和平时一样把程序开起来，再由脚本代替人去点；
             // --livetest-after 是上一个进程被强制结束之后做复核，不开窗口。
@@ -52,15 +52,8 @@ namespace DesktopDance
 
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             var controller = new DanceController(app.Dispatcher);
-            controller.BallName = settings.BallName;
             controller.UseSystemAudio = settings.FollowSystemAudio;
             controller.PlayNaiwaSound = settings.PlayNaiwaSound;
-            if (!live || Array.IndexOf(args, "--naiwa") >= 0)
-            {
-                controller.Mode = DanceMode.Naiwa;
-                controller.ShowLabels = false;
-            }
-
             // 界面线程上任何没接住的错误：先把舞台撤掉，再说别的。
             app.DispatcherUnhandledException += (s, e) =>
             {
@@ -92,7 +85,7 @@ namespace DesktopDance
 
             var panel = new PanelWindow(controller, settings);
             panel.Show();
-            controller.RefreshCatalog();
+            controller.RefreshDesktopCount();
             LiveTest? test = live ? LiveTest.Attach(app, controller, panel, liveDir, liveHold) : null;
             int code = app.Run();
             controller.HotKeys.Stop();

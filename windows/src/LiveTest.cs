@@ -18,7 +18,7 @@ namespace DesktopDance
     /// 实跑测试（GitHub 上自动构建时会跑；自己也可以跑）：和平时一样把程序开起来，然后由脚本代替人去点。
     ///
     ///   DesktopDance.exe --livetest 输出文件夹
-    ///       像人一样逐行操作控制窗口上的每个控件（开始、模式、自动切换、篮球、跟音乐、速度、幅度、数量、语言、
+    ///       像人一样逐行操作控制窗口上的每个控件（开始、笑声、跟音乐、速度、幅度、数量、语言、
     ///       暂停 / 继续、图标名称、录屏隐藏），每一行都核对两件事：后台（场上实际的情况）真的跟着变了，窗口上显示的也对。
     ///       然后用三种方式各恢复一次（按 Esc、「恢复桌面」、点桌面），每次恢复后核对：舞台窗口没了、
     ///       每个桌面图标的位置和开始前一样。结果写进 livetest.txt，并留下截屏。
@@ -97,8 +97,8 @@ namespace DesktopDance
             rep.Line("主屏 " + sw + "x" + sh + "，工作区 " + (work.Right - work.Left) + "x" + (work.Bottom - work.Top));
             rep.Line("");
 
-            await WaitUntil(() => c.CatalogLoaded, 40);
-            rep.Note("桌面上有 " + c.Catalog.Desktop.Count + " 个图标（控制窗口里的数）");
+            await WaitUntil(() => c.ReadyDesktopCount.HasValue, 40);
+            rep.Note("桌面上有 " + c.ReadyDesktopCount + " 个图标（控制窗口里的数）");
             await Task.Delay(800);
             await PanelShots();
             RECT panelRect = PanelRect();
@@ -133,17 +133,14 @@ namespace DesktopDance
             rep.Check(!ui.Start.IsEnabled && ui.Pause.IsEnabled && ui.Restore.IsEnabled, "跳舞时：「开始」变灰，「暂停」「恢复桌面」能点");
             rep.Check(ui.Status.Text.Contains(L.T("跳舞中", "Dancing")), "跳舞时：状态文字写着「跳舞中」");
             rep.Check(c.DancerCount == c.TargetCount, "跳舞时：场上跳舞的图标数（" + c.DancerCount + "）等于「数量」（" + c.TargetCount + "）；桌面图标 " + c.DesktopCount + " 个，借来 " + c.GuestCount + " 个");
-            LayerCheck(probesBefore, stage, "打篮球");
-            BitmapSource? shotDance = Shot("2-basketball.png");
+            LayerCheck(probesBefore, stage, "奶蛙大笑");
+            BitmapSource? shotDance = Shot("2-naiwa.png");
             if (shotBefore != null && shotDance != null)
             {
                 double d = Diff(shotBefore, shotDance, work, panelRect);
                 rep.Soft(d > 0.002, "跳舞时的画面和开始前不一样（工作区里 " + (d * 100).ToString("0.00") + "% 的像素变了；一点没变说明舞台没露出来）");
             }
 
-            await RowMode();
-            await RowAutoSwitch();
-            await RowBall();
             await RowFollowMusicSpeedAmp();
             await RowCount();
             await RowLanguage();
@@ -255,59 +252,6 @@ namespace DesktopDance
             return await WaitUntil(took, wait);
         }
 
-        async Task RowMode()
-        {
-            rep.Line("-- 模式 --");
-            int shotNo = 3;
-            for (int i = 0; i < DanceModes.All.Length; i++)
-            {
-                DanceMode m = DanceModes.All[i];
-                if (m == DanceMode.Figure) continue;
-                ui.Mode.SelectedIndex = i;
-                await Task.Delay(2600);
-                rep.Check(c.Mode == m && c.State == DanceState.Running, "「模式」选「" + DanceModes.LogName(m) + "」：后台换成了这个模式，还在跳（" + c.Fps + " fps）");
-                Shot(shotNo + "-" + m.ToString().ToLowerInvariant() + ".png");
-                shotNo++;
-            }
-            ui.Mode.SelectedIndex = Array.IndexOf(DanceModes.All, DanceMode.Figure);
-            await Task.Delay(1200);
-            rep.Check(c.Mode == DanceMode.Figure, "「模式」选回「打篮球」：后台换回来了");
-        }
-
-        async Task RowAutoSwitch()
-        {
-            rep.Line("-- 自动切换 --");
-            ui.Mode.SelectedIndex = Array.IndexOf(DanceModes.All, DanceMode.Groove);
-            await Task.Delay(500);
-            bool on = await Press(ui.Auto, true, () => c.AutoSwitch);
-            rep.Check(on, "勾上「自动切换」：后台开了自动切换");
-            double t0 = Clock.Now;
-            bool switched = await WaitUntil(() => c.Mode != DanceMode.Groove, 20);
-            rep.Check(switched, "勾上之后不用管它，" + (Clock.Now - t0).ToString("0") + " 秒后自己从「律动」换到了「" + DanceModes.LogName(c.Mode) + "」");
-            await Task.Delay(400);
-            rep.Check(ui.Mode.SelectedIndex == Array.IndexOf(DanceModes.All, c.Mode), "自动换了模式后：「模式」下拉显示的也跟着变了");
-            bool off = await Press(ui.Auto, false, () => !c.AutoSwitch);
-            rep.Check(off, "去掉「自动切换」的勾：后台关了");
-            ui.Mode.SelectedIndex = Array.IndexOf(DanceModes.All, DanceMode.Figure);
-            await Task.Delay(1200);
-        }
-
-        async Task RowBall()
-        {
-            rep.Line("-- 篮球 --");
-            if (ui.Ball.Items.Count < 3) { rep.Note("「篮球」下拉里可选的图标不到两个，这一行没法试"); return; }
-            string was = c.BallInUse;
-            ui.Ball.SelectedIndex = 2;
-            string want = ui.Ball.SelectedItem as string ?? "";
-            bool ok = await WaitUntil(() => c.BallName == want && DesktopLoader.Matches(c.BallInUse, want), 8);
-            rep.Check(ok, "「篮球」选「" + want + "」：场上当球的图标换成了「" + c.BallInUse + "」（原来是「" + was + "」）");
-            ui.Ball.SelectedIndex = 0;
-            ok = await WaitUntil(() => c.BallName.Length == 0, 3);
-            await Task.Delay(600);
-            rep.Check(ok, "「篮球」选回「自动」：后台改回自动，现在当球的是「" + c.BallInUse + "」");
-        }
-
-        /// <summary>这段时间里节拍每秒走几拍。</summary>
         async Task<double> BeatRate(int ms)
         {
             double b0 = c.BeatNow, t0 = Clock.Now;
@@ -349,6 +293,10 @@ namespace DesktopDance
         async Task RowFollowMusicSpeedAmp()
         {
             rep.Line("-- 跟着电脑正在播放的音乐跳 --");
+            bool hadLaugh = c.PlayNaiwaSound;
+            if (hadLaugh)
+                rep.Check(await Press(ui.Laugh, false, () => !c.PlayNaiwaSound && ui.FollowMusic.IsEnabled),
+                          "关闭奶蛙笑声后，可以选择跟随系统音乐");
             bool was = c.UseSystemAudio;
             bool ok = await Press(ui.FollowMusic, !was, () => c.UseSystemAudio == !was);
             rep.Check(ok, (was ? "去掉" : "勾上") + "「跟着音乐跳」：后台" + (was ? "不再听系统声音" : "开始听系统声音"));
@@ -374,19 +322,17 @@ namespace DesktopDance
             ui.Speed.Value = 1;
 
             rep.Line("-- 幅度 --");
-            ui.Mode.SelectedIndex = Array.IndexOf(DanceModes.All, DanceMode.Groove);
             await Task.Delay(1800);
             ui.Amp.Value = 0.3;
             await Task.Delay(500);
-            double m1 = await Motion(2.5);
+            double m1 = await Motion(4.8);
             ui.Amp.Value = 2;
             await Task.Delay(500);
-            double m2 = await Motion(2.5);
-            rep.Check(Math.Abs(c.Amp - 2) < 1e-6 && m2 > m1 * 1.5,
-                      "「幅度」从最左拖到最右（律动模式下量）：图标的动作真的变大了（平均摆动范围 " + m1.ToString("0.0") + " 点 → " + m2.ToString("0.0") + " 点）");
-            Shot("6-groove-amp-max.png");
+            double m2 = await Motion(4.8);
+            rep.Check(Math.Abs(c.Amp - 2) < 1e-6 && m2 > m1 * 1.15,
+                      "「幅度」从最左拖到最右：图标的动作真的变大了（平均摆动范围 " + m1.ToString("0.0") + " 点 → " + m2.ToString("0.0") + " 点）");
+            Shot("6-naiwa-amp-max.png");
             ui.Amp.Value = 1;
-            ui.Mode.SelectedIndex = Array.IndexOf(DanceModes.All, DanceMode.Figure);
             await Task.Delay(1200);
 
             if (was)
@@ -394,6 +340,9 @@ namespace DesktopDance
                 ok = await Press(ui.FollowMusic, true, () => c.UseSystemAudio);
                 rep.Check(ok, "重新勾上「跟着音乐跳」：后台又开始听系统声音");
             }
+            if (hadLaugh)
+                rep.Check(await Press(ui.Laugh, true, () => c.PlayNaiwaSound && !ui.FollowMusic.IsEnabled),
+                          "打开奶蛙笑声后，回到配乐模式");
         }
 
         async Task RowCount()
@@ -421,8 +370,8 @@ namespace DesktopDance
             await Task.Delay(1500);
             rep.Check(L.Current == other && c.State == DanceState.Running && c.Fps > 0, "「语言」选" + (other == Lang.Zh ? "中文" : " English") + "：换过去了，还在跳（" + c.Fps + " fps）");
             rep.Check(Txt(ui.Pause.Content) == (other == Lang.Zh ? "暂停" : "Pause") && Txt(ui.Restore.Content) == (other == Lang.Zh ? "恢复桌面" : "Restore")
-                      && ui.Status.Text.Contains(other == Lang.Zh ? "跳舞中" : "Dancing") && (ui.Mode.SelectedItem as string ?? "") == (other == Lang.Zh ? "打篮球" : "Basketball"),
-                      "换语言后：按钮、模式名、状态文字都换成了" + (other == Lang.Zh ? "中文" : "英文"));
+                      && ui.Status.Text.Contains(other == Lang.Zh ? "跳舞中" : "Dancing") && panel.Title.EndsWith(other == Lang.Zh ? "奶蛙大笑" : "Laughing Frog", StringComparison.Ordinal),
+                      "换语言后：按钮、窗口标题、状态文字都换成了" + (other == Lang.Zh ? "中文" : "英文"));
             rep.Note("换语言后的状态文字：" + OneLine(ui.Status.Text));
             Shot("8-language-switched.png");
             ui.Language.SelectedIndex = original == Lang.Zh ? 0 : 1;
@@ -575,7 +524,7 @@ namespace DesktopDance
         async Task RunHold()
         {
             rep.Line("桌面图标跳舞 Windows 版 · 实跑测试（等着被强制结束）· " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-            await WaitUntil(() => c.CatalogLoaded, 40);
+            await WaitUntil(() => c.ReadyDesktopCount.HasValue, 40);
             await Task.Delay(800);
             RECT panelRect = PanelRect();
             Dictionary<string, POINT>? before = await ReadPositions();

@@ -48,7 +48,7 @@
 
 「奶蛙大笑」把缩小的图标排在 [79 帧参考动图](https://naiwahub.com/zh/memes/gh-nailong-memes-6c3f221c3fca) 的描边上。眯眼和嘴部的小图标逐帧从描边像素上取点。「数量」可调到 192；少于 64 个时轮流复用到 64 个位置，例如选 32 个时每个出现两次。来源图标不够时也会复用来达到选定数量。默认一轮 4.30 秒，「幅度」调整整只奶蛙的大小。用 `--naiwa` 启动时会选中这一模式并默认隐藏图标名称。
 
-动作文件 [motion/naiwa-outline.json](../motion/naiwa-outline.json) 只保存点坐标和每帧时长。可用 [trace_naiwa.py](tools/trace_naiwa.py) 从原 GIF 和时间对齐的稳定描边 GIF 重新提取。
+动作文件 [motion/naiwa-outline.json](../motion/naiwa-outline.json) 保存点坐标、头部锚点和每帧时长。头部外轮廓和五官共用头顶及两侧颈部锚点。可用 [trace_naiwa.py](tools/trace_naiwa.py) 从原 GIF 和时间对齐的稳定描边 GIF 重新提取。
 
 ## 它怎么保证桌面不出事
 

@@ -26,7 +26,7 @@ namespace DesktopDance
             public Vec ToStage(Vec local) => Origin + Across * local.X + Up * local.Y;
         }
 
-        readonly record struct Frame(int StartMs, Vec[] Points, HeadBasis Head);
+        readonly record struct Frame(int StartMs, Vec[] Points, HeadBasis Head, double[] EyeAlpha);
 
         readonly Frame[] frames;
         readonly int width, height, outerCount, faceCount, headRear, headFront, durationMs;
@@ -50,10 +50,12 @@ namespace DesktopDance
             int headCrown = headSlots[1].GetInt32();
             headFront = headSlots[2].GetInt32();
             JsonElement rows = root.GetProperty("frames");
+            JsonElement eyeOpacity = root.GetProperty("eyeAlpha");
             frames = new Frame[rows.GetArrayLength()];
             int pointCount = (rows[0].GetArrayLength() - 1) / 2;
             if (width <= 0 || height <= 0 || faceCount < 1 || pointCount <= outerCount + faceCount
-                || headRear < 0 || headRear >= headCrown || headCrown >= headFront || headFront >= outerCount)
+                || headRear < 0 || headRear >= headCrown || headCrown >= headFront || headFront >= outerCount
+                || eyeOpacity.GetArrayLength() != frames.Length)
                 throw new InvalidDataException("Invalid Laughing Frog outline dimensions.");
             int elapsed = 0, frame = 0;
             foreach (JsonElement row in rows.EnumerateArray())
@@ -68,7 +70,13 @@ namespace DesktopDance
                 var head = new HeadBasis(neck, points[headRear] - points[headFront], points[headCrown] - neck);
                 if (Math.Abs(head.Determinant) < 1)
                     throw new InvalidDataException("Degenerate Laughing Frog head anchors.");
-                frames[frame++] = new Frame(elapsed, points, head);
+                JsonElement eyeRow = eyeOpacity[frame];
+                var eyeAlpha = new double[eyeRow.GetArrayLength()];
+                if (eyeAlpha.Length <= 0 || eyeAlpha.Length >= faceCount)
+                    throw new InvalidDataException("Invalid Laughing Frog eye tracks.");
+                for (int i = 0; i < eyeAlpha.Length; i++)
+                    eyeAlpha[i] = M.Clamp(eyeRow[i].GetInt32() / 100.0, 0, 1);
+                frames[frame++] = new Frame(elapsed, points, head, eyeAlpha);
                 elapsed += delay;
             }
             durationMs = elapsed;
@@ -99,19 +107,25 @@ namespace DesktopDance
             HeadBasis head = HeadBasis.Between(from.Head, to.Head, mix);
             bool OnHead(int index) => index >= headRear && index <= headFront;
             // 头部轮廓与五官共用头顶和两个颈部锚点，在同一坐标系里过渡。
-            Vec PointAt(int index)
+            Vec PointAt(int index, double? localMix = null)
             {
                 if (!OnHead(index) && index < faceStart)
                     return M.Lerp(from.Points[index], to.Points[index], mix);
                 Vec start = from.Head.ToLocal(from.Points[index]);
                 Vec end = to.Head.ToLocal(to.Points[index]);
-                return head.ToStage(M.Lerp(start, end, mix));
+                return head.ToStage(M.Lerp(start, end, localMix ?? mix));
             }
             var face = new Vec[visibleFace];
+            var opacity = new double[visibleFace];
             for (int j = 0; j < face.Length; j++)
             {
-                int index = faceStart + j * faceCount / visibleFace;
-                face[j] = PointAt(index);
+                int slot = j * faceCount / visibleFace;
+                double a = slot < from.EyeAlpha.Length ? from.EyeAlpha[slot] : 1;
+                double b = slot < to.EyeAlpha.Length ? to.EyeAlpha[slot] : 1;
+                opacity[j] = M.Lerp(a, b, mix);
+                // Between visible and occluded frames, let the head carry the same local eye point while it fades.
+                double t = a == 0 && b > 0 ? 1 : b == 0 && a > 0 ? 0 : mix;
+                face[j] = PointAt(faceStart + slot, t);
             }
 
             var poses = new Pose[count];
@@ -119,7 +133,8 @@ namespace DesktopDance
             {
                 if (j >= bodyCount)
                 {
-                    poses[j] = new Pose(center + face[j - bodyCount] * fit, 0, faceScale, faceScale, 1, j);
+                    int slot = j - bodyCount;
+                    poses[j] = new Pose(center + face[slot] * fit, 0, faceScale, faceScale, opacity[slot], j);
                     continue;
                 }
                 Vec point;

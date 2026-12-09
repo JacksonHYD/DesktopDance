@@ -48,7 +48,7 @@
 
 「奶蛙大笑」把缩小的图标排在 [79 帧参考动图](https://naiwahub.com/zh/memes/gh-nailong-memes-6c3f221c3fca) 的描边上。眯眼和嘴部的小图标逐帧从描边像素上取点。「数量」可调到 192；少于 64 个时轮流复用到 64 个位置，例如选 32 个时每个出现两次。来源图标不够时也会复用来达到选定数量。默认一轮 4.30 秒，「幅度」调整整只奶蛙的大小。用 `--naiwa` 启动时会选中这一模式并默认隐藏图标名称。
 
-动作文件 [motion/naiwa-outline.json](../motion/naiwa-outline.json) 保存点坐标、头部锚点和每帧时长。头部外轮廓和五官共用头顶及两侧颈部锚点。可用 [trace_naiwa.py](tools/trace_naiwa.py) 从原 GIF 和时间对齐的稳定描边 GIF 重新提取。
+动作文件 [motion/naiwa-outline.json](../motion/naiwa-outline.json) 保存点坐标、头部锚点、眼线透明度和每帧时长。头部外轮廓和五官共用头顶及两侧颈部锚点。嘴部依据四张红线标注沿外唇取点，短时断掉的眼线用相邻帧在头部坐标中接续。可用 [trace_naiwa.py](tools/trace_naiwa.py) 从原 GIF 和时间对齐的稳定描边 GIF 重新提取。
 
 构建时可在 `windows/` 放入 `naiwa-laugh.wav`（4.30 秒、单声道、16 位 PCM），本地打包会嵌入音轨。奶蛙模式的「播放奶蛙笑声」默认开启，跟随动作起停和速度；取消勾选后可跟随电脑播放的音乐。本机版的笑声取自 [Naiwa 桌宠仓库公开提供的音频](https://github.com/yugh6/Naiwa/blob/72c763fe1349fb08a06f976e1709f4f5f80e09c7/%E5%8E%9F%E7%89%88%E7%AC%91%E5%A3%B0.wav)，裁取 4.30 秒并淡出。
 

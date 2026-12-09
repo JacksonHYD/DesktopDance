@@ -42,6 +42,7 @@ namespace DesktopDance
             {
                 case DanceMode.Snake: return 44;
                 case DanceMode.Figure: return 32;
+                case DanceMode.Naiwa: return 2 * NaiwaOutline.Clip.Beats;
                 default: return 16;
             }
         }
@@ -124,114 +125,9 @@ namespace DesktopDance
                 case DanceMode.Snake: return Snake(n, tempo);
                 case DanceMode.Figure: return Figure(n, tempo);
                 case DanceMode.Groove: return Groove(n, tempo);
-                case DanceMode.Naiwa: return Naiwa(n, tempo);
+                case DanceMode.Naiwa: return NaiwaOutline.Clip.Poses(n, tempo.Beat - modeBeat0, Stage, IconSize, Amp);
                 default: return Free(n, tempo);
             }
-        }
-
-        static readonly double[] NaiwaOutlineWeights = { 10, 6, 20, 8 };
-
-        const double NaiwaReferenceSeconds = 4.30;
-        // 黄色轮廓上沿（纵坐标第 5 百分位）。4.30 秒处接回首帧。
-        static readonly (double Time, double Y)[] NaiwaSilhouette =
-        {
-            (0, 33.3), (1.00, 55.6), (1.30, 42.1), (2.25, 62.2),
-            (2.55, 54.3), (2.85, 61.7), (3.95, 32.4), (4.25, 35.6),
-            (NaiwaReferenceSeconds, 33.3)
-        };
-
-        static double NaiwaBend(double time)
-        {
-            int i = 1;
-            while (i < NaiwaSilhouette.Length - 1 && time > NaiwaSilhouette[i].Time) i++;
-            var (fromTime, fromY) = NaiwaSilhouette[i - 1];
-            var (toTime, toY) = NaiwaSilhouette[i];
-            double y = M.Lerp(fromY, toY, M.Smooth((time - fromTime) / (toTime - fromTime)));
-            return (y - 32.4) / (62.2 - 32.4);
-        }
-
-        Pose[] Naiwa(int n, Tempo tempo)
-        {
-            double beat = (tempo.Beat - modeBeat0) % 8;
-            if (beat < 0) beat += 8;
-            double time = beat * (NaiwaReferenceSeconds / 8);
-            double amp = M.Clamp(Amp, 0.3, 2);
-            double bend = amp * NaiwaBend(time);
-            double Accent(double start, double peak, double end) =>
-                M.Smooth((time - start) / (peak - start)) * M.Smooth((end - time) / (end - peak));
-            // 点头和张嘴各有一组重音，沿用轮廓曲线的时间轴。
-            double nod = Accent(0.26, 0.96, 1.28) + 0.90 * Accent(1.48, 2.20, 2.52)
-                         + 0.64 * Accent(2.55, 2.79, 3.16);
-            double jaw = Accent(0.15, 0.73, 1.23) + 0.82 * Accent(1.55, 2.04, 2.48)
-                         + 0.71 * Accent(2.59, 2.96, 3.28);
-            double nodAngle = -0.085 * amp * nod;
-            double cos = Math.Cos(nodAngle), sin = Math.Sin(nodAngle);
-            double mouthOpen = 0.027 + 0.052 * amp * jaw;
-
-            double unit = Math.Min(Stage.W, Stage.H) * 0.76;
-            double iconScale = Math.Min(1, unit / (IconSize * (3.3 + 0.115 * n)));
-            var poses = new Pose[n];
-            int next = 0;
-
-            void Place(double x, double y, double scale, double angle, double z, bool head = false)
-            {
-                if (head)
-                {
-                    const double pivot = 0.227;
-                    double dy = y - pivot;
-                    (x, y) = (cos * x - sin * dy, pivot + sin * x + cos * dy - 0.026 * amp * nod);
-                    angle += nodAngle;
-                }
-                // 腰以上向前下方弯，腰以下锚定在舞台上。
-                double upper = M.Clamp((y + 0.18) / 0.58, 0, 1);
-                var p = new Vec(Stage.MidX + unit * (x + 0.064 * bend * upper),
-                                Stage.MidY + unit * (y - 0.128 * bend * upper));
-                poses[next++] = new Pose(p, angle - 0.16 * bend * upper, iconScale * scale, iconScale * scale, 1, z);
-            }
-
-            for (int i = 0; i < Math.Min(n, 2); i++)
-            {
-                double x = n == 1 ? 0 : (i == 0 ? -0.147 : 0.147);
-                Place(x, 0.406, 1.42, x, 4, head: true);
-            }
-            int hands = Math.Min(n - next, 2);
-            for (int i = 0; i < hands; i++)
-            {
-                double side = i == 0 ? -1 : 1;
-                Place(side * 0.143, -0.100, 1.13, side * 0.90, 3);
-            }
-
-            int remaining = n - next;
-            int[] counts = remaining >= 4 ? Allocate(remaining, NaiwaOutlineWeights) : new[] { 0, 0, remaining, 0 };
-            if (remaining >= 8 && counts[3] % 2 == 1)
-            {
-                // 两只脚用同样数量的图标。多出或少掉的一个由肚子补上。
-                int adjust = counts[3] == 1 ? 1 : -1;
-                counts[3] += adjust;
-                counts[2] -= adjust;
-            }
-            for (int i = 0; i < counts[0]; i++)
-            {
-                double a = Math.Tau * (i + 0.5) / counts[0] + Math.PI / 2;
-                Place(0.245 * Math.Cos(a), 0.227 + 0.133 * Math.Sin(a), 0.9, 0, 1, head: true);
-            }
-            for (int i = 0; i < counts[1]; i++)
-            {
-                double a = Math.PI * (1.11 + 0.78 * (i + 0.5) / counts[1]);
-                Place(0.151 * Math.Cos(a), 0.233 + mouthOpen * Math.Sin(a), 0.77, 0, 3, head: true);
-            }
-            for (int i = 0; i < counts[2]; i++)
-            {
-                double a = Math.Tau * (i + 0.5) / counts[2] - Math.PI / 2;
-                Place(0.292 * Math.Cos(a), -0.109 + 0.218 * Math.Sin(a), 0.96, 0, 0);
-            }
-            for (int i = 0; i < counts[3]; i++)
-            {
-                double side = i % 2 == 0 ? -1 : 1;
-                double toe = (i / 2 + 0.5) / ((counts[3] + 1) / 2);
-                Place(side * (0.121 + 0.108 * toe), -0.365 + 0.028 * toe, 0.92, side * 0.18, 2);
-            }
-            return poses;
         }
 
         // ---------- 列队：一小列 → 拉长 → S 形 ⇄ Y 形，波浪沿队伍传递 ----------

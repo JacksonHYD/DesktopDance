@@ -89,10 +89,10 @@ namespace DesktopDance
                                         : M.Lerp(0.94, 1, M.Clamp(amplitude - 1, 0, 1));
             double fit = Math.Min(stage.W / width, stage.H / height) * zoom;
             double scale = Math.Min(0.68, fit * height / (iconSize * (16 + 0.22 * count)));
-            double faceScale = Math.Min(scale * 0.68, fit * 7 / iconSize);
+            double faceScale = Math.Min(scale * 0.68, fit * 6.3 / iconSize);
             var center = new Vec(stage.MidX, stage.MidY);
             int faceStart = from.Points.Length - faceCount;
-            int visibleFace = Math.Min(faceCount, Math.Max(0, (count - 10) / 2));
+            int visibleFace = Math.Min(faceCount, Math.Max(0, Math.Min(count - 6, count / 3)));
             int bodyCount = count - visibleFace;
             int insideCount = faceStart - outerCount;
             int placeOnOuter = Math.Max(bodyCount - insideCount, Math.Max(1, (int)M.Round(bodyCount * 0.72)));

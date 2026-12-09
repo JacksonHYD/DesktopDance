@@ -136,7 +136,7 @@ namespace DesktopDance
         }
 
         /// <summary>返回这一帧前进了多少拍。</summary>
-        public double Update(double dt, double now, BeatAnalyzer.Features f, double speed)
+        public double Update(double dt, double now, BeatAnalyzer.Features f, double speed, bool fixedTempo = false)
         {
             Locked = f.Active;
             if (f.Active)
@@ -178,7 +178,7 @@ namespace DesktopDance
                 Energy += (0.55 - Energy) * Math.Min(1, dt * 2);
             }
             double prev = Beat;
-            double d = dt * Bpm / 60 * speed;
+            double d = dt * (fixedTempo ? 120 : Bpm) / 60 * speed;
             Beat += d;
             if (Math.Floor(Beat) > Math.Floor(prev))
                 Pulse = Math.Max(Pulse, f.Active ? (iois.Count >= 4 ? 0.5 + 0.5 * strength : 0.3) : 0.9);

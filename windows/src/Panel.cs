@@ -26,6 +26,7 @@ namespace DesktopDance
         readonly Slider countSlider = new Slider { Minimum = 12, Maximum = DanceController.MaxTargetCount, Value = 48, IsSnapToTickEnabled = true, TickFrequency = 1 };
         readonly TextBlock countLabel = new TextBlock { Text = "48", Width = 26, VerticalAlignment = VerticalAlignment.Center };
         readonly CheckBox labelChk = new CheckBox();
+        readonly CheckBox laughChk = new CheckBox { Margin = new Thickness(0, 0, 0, 9) };
         readonly CheckBox hideChk = new CheckBox { FontSize = 11 };
         readonly ComboBox langBox = new ComboBox();
         readonly TextBlock hint = new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap };
@@ -140,6 +141,13 @@ namespace DesktopDance
                 this.settings.Save();
                 Refresh();
             };
+            laughChk.Click += (s, e) =>
+            {
+                c.PlayNaiwaSound = laughChk.IsChecked == true;
+                settings.PlayNaiwaSound = c.PlayNaiwaSound;
+                settings.Save();
+                Refresh();
+            };
 
             speedSlider.ValueChanged += (s, e) => { if (!updating) c.Speed = speedSlider.Value; };
             ampSlider.ValueChanged += (s, e) => { if (!updating) c.Amp = ampSlider.Value; };
@@ -181,6 +189,7 @@ namespace DesktopDance
             stack.Children.Add(Row(capMode, modeBox, autoChk));
             stack.Children.Add(Row(capBall, ballBox));
             stack.Children.Add(sysChk);
+            stack.Children.Add(laughChk);
             stack.Children.Add(SliderRow(capSpeed, speedSlider));
             stack.Children.Add(SliderRow(capAmp, ampSlider));
             stack.Children.Add(SliderRow(capCount, countSlider, countLabel, labelChk));
@@ -212,6 +221,7 @@ namespace DesktopDance
                 autoChk.Content = L.T("自动切换", "Auto switch");
                 labelChk.Content = L.T("图标名称", "Names");
                 sysText.Text = L.T("跟着电脑正在播放的音乐跳", "Follow the music playing on this PC");
+                laughChk.Content = L.T("播放奶蛙笑声", "Play Laughing Frog audio");
                 hideText.Text = L.T("截屏 / 录屏时隐藏本窗口", "Hide this window from screenshots / recordings");
                 hint.Text = L.T("Esc：立刻恢复桌面", "Press Esc to restore instantly");
 
@@ -310,6 +320,10 @@ namespace DesktopDance
                 autoChk.IsChecked = c.AutoSwitch;
                 labelChk.IsChecked = c.ShowLabels;
                 sysChk.IsChecked = c.UseSystemAudio;
+                laughChk.IsChecked = c.PlayNaiwaSound;
+                bool canPlayLaugh = c.Mode == DanceMode.Naiwa && NaiwaSound.Available;
+                laughChk.Visibility = canPlayLaugh ? Visibility.Visible : Visibility.Collapsed;
+                sysChk.IsEnabled = !canPlayLaugh || !c.PlayNaiwaSound;
                 countLabel.Text = c.TargetCount.ToString();
                 string text = c.StatusText;
                 if (hideUnsupported)

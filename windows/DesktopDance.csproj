@@ -32,6 +32,7 @@
     <!-- 打篮球的动作数据：和 Mac 版用同一个文件，构建时嵌进 exe -->
     <EmbeddedResource Include="..\motion\basketball-motion.json" LogicalName="basketball-motion.json" Link="basketball-motion.json" />
     <EmbeddedResource Include="..\motion\naiwa-outline.json" LogicalName="naiwa-outline.json" Link="naiwa-outline.json" />
+    <EmbeddedResource Include="naiwa-laugh.wav" LogicalName="naiwa-laugh.wav" Condition="Exists('naiwa-laugh.wav')" />
   </ItemGroup>
 
 </Project>

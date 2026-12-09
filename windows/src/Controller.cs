@@ -51,7 +51,7 @@ namespace DesktopDance
         int targetCount = 48;
         string ballName = "";
 
-        public DanceMode Mode { get => mode; set { if (mode != value) { mode = value; ModeChanged(); } } }
+        public DanceMode Mode { get => mode; set { if (mode != value) { DanceMode previous = mode; mode = value; ModeChanged(previous); } } }
         public bool Portrait { get => portrait; set { if (portrait != value) { portrait = value; LayoutStage(true); } } }
         public bool ShowGuide { get => showGuide; set { if (showGuide != value) { showGuide = value; LayoutStage(false); } } }
         public bool ShowLabels { get => showLabels; set { if (showLabels != value) { showLabels = value; RefreshLabels(); } } }
@@ -77,6 +77,17 @@ namespace DesktopDance
             get => useSystemAudio;
             set { if (useSystemAudio != value) { useSystemAudio = value; if (IsActive) RestartAudio(); } }
         }
+        bool playNaiwaSound = true;
+        public bool PlayNaiwaSound
+        {
+            get => playNaiwaSound;
+            set { if (playNaiwaSound != value) { playNaiwaSound = value; if (IsActive && mode == DanceMode.Naiwa) RestartAudio(); } }
+        }
+        bool UsesNaiwaSound => mode == DanceMode.Naiwa && playNaiwaSound && NaiwaSound.Available;
+        readonly NaiwaSound laugh = new NaiwaSound();
+        static readonly BeatAnalyzer.Features NoAudioFeatures = new BeatAnalyzer.Features();
+        double motionStartBeat;
+        int audioVersion;
 
         // ---- 状态 ----
         public int Fps { get; private set; }
@@ -322,6 +333,7 @@ namespace DesktopDance
             }
             Pose[] home = HomePoses(0);
             choreo.SetMode(mode, clock.Beat, Dancing(home));
+            motionStartBeat = clock.Beat;
             wnd.Host.Apply(home);
             lastPoses = home;
             RefreshLabels();
@@ -340,6 +352,7 @@ namespace DesktopDance
             note = Msg.None;
             SetState(DanceState.Running);
             if (!reload) StartAudio();
+            else if (UsesNaiwaSound) laugh.Play(0, Speed);
             if (NeedsReload) ScheduleReload();
             Log.Write("打篮球动作：" + (choreo.Clip == null ? "手写动作（没有动作数据）" : "动作数据 " + choreo.Clip.Duration.ToString("0.0") + " 秒"));
             string copies = VisibleDancerCount > dancerCount ? "（描边显示 " + VisibleDancerCount + " 个）" : "";
@@ -351,11 +364,16 @@ namespace DesktopDance
 
         public void TogglePause()
         {
-            if (State == DanceState.Running) SetState(DanceState.Paused);
+            if (State == DanceState.Running)
+            {
+                if (UsesNaiwaSound) laugh.Pause();
+                SetState(DanceState.Paused);
+            }
             else if (State == DanceState.Paused)
             {
                 lastTick = Clock.Now;
                 SetState(DanceState.Running);
+                if (UsesNaiwaSound) laugh.Play((clock.Beat - motionStartBeat) / 2, Speed);
                 if (NeedsReload) ScheduleReload();
             }
         }
@@ -498,6 +516,13 @@ namespace DesktopDance
         void StartAudio()
         {
             analyzer.Reset();
+            int version = ++audioVersion;
+            if (UsesNaiwaSound)
+            {
+                if (State == DanceState.Running) laugh.Play((clock.Beat - motionStartBeat) / 2, Speed);
+                audioNote = new Msg("奶蛙笑声", "Laughing Frog soundtrack");
+                return;
+            }
             if (!useSystemAudio) { audioNote = AudioBuiltIn; return; }
             audioNote = AudioConnecting;
             audioChain = audioChain.ContinueWith(_ =>
@@ -505,7 +530,7 @@ namespace DesktopDance
                 Msg? err = sysAudio.Start();
                 dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (!IsActive || !useSystemAudio) { StopAudio(); return; }
+                    if (version != audioVersion || !IsActive || !useSystemAudio || UsesNaiwaSound) return;
                     if (err != null)
                     {
                         audioNote = AudioBuiltIn;
@@ -520,6 +545,8 @@ namespace DesktopDance
 
         void StopAudio()
         {
+            audioVersion++;
+            laugh.Stop();
             audioChain = audioChain.ContinueWith(_ =>
             {
                 try { sysAudio.Stop(); } catch (Exception ex) { Log.Write("停止系统声音出错：" + ex.Message); }
@@ -630,11 +657,13 @@ namespace DesktopDance
             transStagger = stagger;
         }
 
-        void ModeChanged()
+        void ModeChanged(DanceMode previous)
         {
             if (!IsActive) return;
             choreo.SetMode(mode, clock.Beat, Dancing(lastPoses));
+            motionStartBeat = clock.Beat;
             modeStartBeat = clock.Beat;
+            if (playNaiwaSound && (previous == DanceMode.Naiwa || mode == DanceMode.Naiwa)) RestartAudio();
             BeginTransition(lastPoses, 0.7, 0.25);
             RefreshLabels();
             Changed?.Invoke();
@@ -694,8 +723,17 @@ namespace DesktopDance
             }
             else
             {
-                BeatAnalyzer.Features feat = analyzer.Drain(now);
-                double dBeat = clock.Update(dt, now, feat, Speed);
+                bool soundtrack = UsesNaiwaSound;
+                BeatAnalyzer.Features feat = soundtrack ? NoAudioFeatures : analyzer.Drain(now);
+                double dBeat = clock.Update(dt, now, feat, Speed, soundtrack);
+                if (soundtrack)
+                {
+                    laugh.Speed = Speed;
+                    double phase = clock.Beat - motionStartBeat;
+                    double beatsPerLoop = NaiwaOutline.Clip.Beats;
+                    if (Math.Floor(phase / beatsPerLoop) != Math.Floor((phase - dBeat) / beatsPerLoop))
+                        laugh.Seek(phase / 2);
+                }
                 // 「打篮球」跟音乐的方式：歌快动作就快、歌慢动作就慢（100 拍 = 原速，范围 0.75–1.4 倍）。
                 // 速度是慢慢滑过去的（约 2 秒），不在鼓点上做任何瞬间变化，所以不会抖。
                 // 没在听音乐、没听到声音或还没跟上节拍时回到原速。
@@ -777,10 +815,12 @@ namespace DesktopDance
                         if (VisibleDancerCount > dancerCount)
                             parts.Add(L.T("图标复用 · 描边显示 " + VisibleDancerCount + " 个", "Reusing icons · outline displays " + VisibleDancerCount));
                         if (reloading) parts.Add(L.T("正在按新的数量重新排队…", "Rearranging for the new number…"));
-                        parts.Add(audioNote.Text + " · " + Bpm + " BPM · " + Fps + " fps");
+                        string audioStatus = UsesNaiwaSound && laugh.Failed
+                            ? L.T("笑声播放失败（详见日志）", "Could not play the laugh (see the log)") : audioNote.Text;
+                        parts.Add(audioStatus + " · " + (UsesNaiwaSound ? 120 : Bpm) + " BPM · " + Fps + " fps");
                         if (mode == DanceMode.Figure && Math.Abs(tempoRate - 1) > 0.02)
                             parts.Add(L.T("跟着音乐：动作速度 " + tempoRate.ToString("0.00") + " 倍", "Following the music: speed ×" + tempoRate.ToString("0.00")));
-                        if (useSystemAudio && sysAudio.Running && !sysAudio.Hearing)
+                        if (!UsesNaiwaSound && useSystemAudio && sysAudio.Running && !sysAudio.Hearing)
                             parts.Add(L.T("现在没听到声音，先按内置节拍跳。电脑一放歌就会自动跟上",
                                           "No sound right now, so it is dancing to the built-in beat. It will follow as soon as music plays"));
                         if (!curtainProblem.IsEmpty) parts.Add(curtainProblem.Text);        // 壁纸正常铺上了就不用说；铺不上才说明背景为什么变了

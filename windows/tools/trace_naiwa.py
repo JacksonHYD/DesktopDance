@@ -18,6 +18,8 @@ from scipy.spatial.distance import cdist
 
 OUTER_POINTS = 126
 INNER_POINTS = 60
+EYE_POINTS = 6
+MOUTH_POINTS = 16
 # Right foot → rear neck → crown → front neck → right foot. Keep each arc's slots fixed.
 OUTER_SECTIONS = (38, 10, 11, 67)
 HEAD_SLOTS = np.cumsum(OUTER_SECTIONS)[:3]
@@ -75,14 +77,14 @@ def face_tracks(marks, mask, lines, guide=None):
         radius_x, radius_y = grid_scale * [7.8, 4.5]
         region = (along / radius_x) ** 2 + (above / radius_y) ** 2
         indices = np.flatnonzero((region <= 1) & ~reserved)
-        if len(indices) < 4:
+        if len(indices) < EYE_POINTS:
             indices = np.argsort(region + reserved * 1000)[:12]
         # Sample by the observed extent of the eyelid pixels, including partially hidden eyes.
-        positions = np.linspace(*np.percentile(along[indices], [12, 88]), 4)
+        positions = np.linspace(*np.percentile(along[indices], [12, 88]), EYE_POINTS)
         cost = ((positions[:, None] - along[indices]) ** 2 + 1.15 * above[indices] ** 2
                 + np.maximum(0, 3 - margin[y[indices], x[indices]]) - weight[indices])
         if guide is not None:
-            cost += 0.5 * cdist(guide[len(selected):len(selected) + 4], ink[indices], 'sqeuclidean')
+            cost += 0.5 * cdist(guide[len(selected):len(selected) + EYE_POINTS], ink[indices], 'sqeuclidean')
         _, matched = linear_sum_assignment(cost)
         picked = indices[matched]
         selected.extend(picked)
@@ -97,15 +99,15 @@ def face_tracks(marks, mask, lines, guide=None):
     outside = np.maximum(np.abs(ink - midpoint) - half_size - pad, 0)
     region = np.sum(outside ** 2, axis=1)
     indices = np.flatnonzero((region == 0) & ~reserved)
-    if len(indices) < 10:
+    if len(indices) < MOUTH_POINTS:
         indices = np.argsort(region + reserved * 1000)[:32]
     angles = np.arctan2(relative[indices, 1], relative[indices, 0])
-    directions = np.linspace(0, 2 * np.pi, 10, endpoint=False)
+    directions = np.linspace(0, 2 * np.pi, MOUTH_POINTS, endpoint=False)
     radial = np.linalg.norm(relative[indices], axis=1)
     cost = (27 * (1 - np.cos(angles - directions[:, None])) + 12 * (radial - 1) ** 2
             - weight[indices] + 1.4 * np.maximum(0, 2 - margin[y[indices], x[indices]]))
     if guide is not None:
-        cost += 0.18 * cdist(guide[8:], ink[indices], 'sqeuclidean')
+        cost += 0.18 * cdist(guide[2 * EYE_POINTS:], ink[indices], 'sqeuclidean')
     _, matched = linear_sum_assignment(cost)
     selected.extend(indices[matched])
     return ink[selected]

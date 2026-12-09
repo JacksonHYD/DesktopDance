@@ -2,4 +2,5 @@ bin/
 obj/
 publish/
 selftest-out/
+naiwa-laugh.wav
 *.user

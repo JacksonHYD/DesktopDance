@@ -50,6 +50,8 @@
 
 动作文件 [motion/naiwa-outline.json](../motion/naiwa-outline.json) 保存点坐标、头部锚点和每帧时长。头部外轮廓和五官共用头顶及两侧颈部锚点。可用 [trace_naiwa.py](tools/trace_naiwa.py) 从原 GIF 和时间对齐的稳定描边 GIF 重新提取。
 
+构建时可在 `windows/` 放入 `naiwa-laugh.wav`（4.30 秒、单声道、16 位 PCM），本地打包会嵌入音轨。奶蛙模式的「播放奶蛙笑声」默认开启，跟随动作起停和速度；取消勾选后可跟随电脑播放的音乐。本机版的笑声取自 [Naiwa 桌宠仓库公开提供的音频](https://github.com/yugh6/Naiwa/blob/72c763fe1349fb08a06f976e1709f4f5f80e09c7/%E5%8E%9F%E7%89%88%E7%AC%91%E5%A3%B0.wav)，裁取 4.30 秒并淡出。
+
 ## 它怎么保证桌面不出事
 
 程序**从不移动、隐藏、改名或删除任何真实图标，也不改资源管理器或系统的任何设置**。它做的只有一件事：

@@ -179,6 +179,7 @@ namespace DesktopDance
     {
         public string BallName = "";              // 空 = 第一个图标
         public bool FollowSystemAudio = true;
+        public bool PlayNaiwaSound = true;
         public bool HidePanelFromCapture = false;
         public string Language = "";              // "zh" / "en"；空 = 还没选过，跟系统语言
         public bool NoSave;                       // 实跑测试时设为 true：测试期间不往设置文件里写任何东西
@@ -194,6 +195,7 @@ namespace DesktopDance
                 if (r.ValueKind != JsonValueKind.Object) return s;
                 if (r.TryGetProperty("ballName", out var b) && b.ValueKind == JsonValueKind.String) s.BallName = b.GetString() ?? "";
                 if (r.TryGetProperty("followSystemAudio", out var f) && (f.ValueKind == JsonValueKind.True || f.ValueKind == JsonValueKind.False)) s.FollowSystemAudio = f.GetBoolean();
+                if (r.TryGetProperty("playNaiwaSound", out var n) && (n.ValueKind == JsonValueKind.True || n.ValueKind == JsonValueKind.False)) s.PlayNaiwaSound = n.GetBoolean();
                 if (r.TryGetProperty("hidePanelFromCapture", out var h) && (h.ValueKind == JsonValueKind.True || h.ValueKind == JsonValueKind.False)) s.HidePanelFromCapture = h.GetBoolean();
                 if (r.TryGetProperty("language", out var l) && l.ValueKind == JsonValueKind.String && L.Parse(l.GetString()) is Lang lang) s.Language = L.Code(lang);
             }
@@ -212,6 +214,7 @@ namespace DesktopDance
                     w.WriteStartObject();
                     w.WriteString("ballName", BallName);
                     w.WriteBoolean("followSystemAudio", FollowSystemAudio);
+                    w.WriteBoolean("playNaiwaSound", PlayNaiwaSound);
                     w.WriteBoolean("hidePanelFromCapture", HidePanelFromCapture);
                     if (Language.Length > 0) w.WriteString("language", Language);      // 没选过就不写，继续跟系统语言
                     w.WriteEndObject();

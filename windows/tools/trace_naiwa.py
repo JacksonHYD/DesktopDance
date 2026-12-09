@@ -365,6 +365,20 @@ def track_inner(frames, candidates, perimeter):
     return tracks
 
 
+def pin_forearm_slot(tracks, candidates):
+    # The 40th interior slot used to jump between the head and the two arms.
+    # Place it between the two persistent points on the right forearm instead.
+    slot, upper, lower = 39, 38, 5
+    for row, pool in zip(tracks, candidates):
+        forearm = 0.45 * row[upper] + 0.55 * row[lower]
+        occupied = np.delete(row, slot, axis=0)
+        separation = cdist(pool, occupied, 'sqeuclidean').min(axis=1)
+        cost = np.sum((pool - forearm) ** 2, axis=1)
+        cost += 3 * np.maximum(0, 4 - np.sqrt(separation)) ** 2
+        cost[separation == 0] = np.inf
+        row[slot] = pool[np.argmin(cost)]
+
+
 def generate(source_path, line_path):
     original = read_gif(source_path, 'RGBA')
     line_art = read_gif(line_path, 'L')
@@ -416,6 +430,7 @@ def generate(source_path, line_path):
         candidates.append(pool)
 
     interior = track_inner(frames, candidates, curves)
+    pin_forearm_slot(interior, candidates)
     points = np.concatenate([curves, interior, face], axis=1).round().astype(int)
     rows = np.concatenate([np.array(durations)[:, None], points.reshape(len(durations), -1)], axis=1)
     return {'width': width, 'height': height, 'outerCount': OUTER_POINTS, 'headSlots': HEAD_SLOTS.tolist(),
